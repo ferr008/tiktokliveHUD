@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "tiktokhud",
+  "version": "${version}",
+  "name": "TikTokHUD",
+  "description": "Overlay TikTok Live (komentar, gift, follow, share, like, views) di dalam Minecraft.",
+  "authors": ["you"],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["com.tiktokhud.TikTokHudMod"]
+  },
+  "depends": {
+    "fabricloader": ">=0.19.0",
+    "minecraft": "~26.3",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}
