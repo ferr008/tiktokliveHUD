@@ -157,22 +157,28 @@ public final class HudRenderer {
         int w = Math.max(60, c.width), rw = w - 2 * pad;
         boolean right = isRight(c);
         int bg = bgOf(c.bgOpacity);
+        List<List<EmojiText.Seg>> lines = new ArrayList<>();
+        for (TikTokBridge.Entry e : al) lines.add(alertLine(f, e, nc, rw));
+
         Matrix3x2fStack m = begin(g, c.x, c.y, scaleOf(c.scale));
         try {
             if (c.splitCards) {
-                int y = 0, h = 2 * pad + LH;
-                for (TikTokBridge.Entry e : al) {
+                int y = 0;
+                for (List<EmojiText.Seg> ln : lines) {
+                    int lh = Rich.lineH(ln), h = 2 * pad + lh;
                     card(g, 0, y, w, h, bc, bg, c.borderWidth);
-                    Rich.drawAligned(g, f, alertLine(f, e, nc, rw), pad, rw, y + pad, WHITE, right);
+                    Rich.drawAligned(g, f, ln, pad, rw, y + pad, WHITE, right);
                     y += h + GAP;
                 }
             } else {
-                int h = 2 * pad + al.size() * (LH + 1) - 1;
+                int total = 0;
+                for (List<EmojiText.Seg> ln : lines) total += Rich.lineH(ln) + 1;
+                int h = 2 * pad + total - 1;
                 card(g, 0, 0, w, h, bc, bg, c.borderWidth);
                 int y = pad;
-                for (TikTokBridge.Entry e : al) {
-                    Rich.drawAligned(g, f, alertLine(f, e, nc, rw), pad, rw, y, WHITE, right);
-                    y += LH + 1;
+                for (List<EmojiText.Seg> ln : lines) {
+                    Rich.drawAligned(g, f, ln, pad, rw, y, WHITE, right);
+                    y += Rich.lineH(ln) + 1;
                 }
             }
         } finally {
@@ -181,6 +187,23 @@ public final class HudRenderer {
     }
 
     // ================= Comments (nama di atas, komentar di bawah, teks membungkus) =================
+    private static int blockH(List<EmojiText.Seg> name, List<List<EmojiText.Seg>> body) {
+        int h = Rich.lineH(name);
+        for (List<EmojiText.Seg> ln : body) h += Rich.lineH(ln);
+        return h;
+    }
+
+    private static int drawBlock(GuiGraphicsExtractor g, Font f, List<EmojiText.Seg> name, List<List<EmojiText.Seg>> body,
+                                 int nc, int rx, int rw, int y, boolean right) {
+        Rich.drawAligned(g, f, name, rx, rw, y, nc, right);
+        y += Rich.lineH(name);
+        for (List<EmojiText.Seg> ln : body) {
+            Rich.drawAligned(g, f, ln, rx, rw, y, WHITE, right);
+            y += Rich.lineH(ln);
+        }
+        return y;
+    }
+
     private static void comments(GuiGraphicsExtractor g, Font f, Config.TikTok t, int bc, int nc) {
         Config.CardCfg c = t.comments;
         List<TikTokBridge.Entry> cm = TikTokBridge.recentComments(Math.max(1, c.maxItems), age(c));
@@ -204,31 +227,19 @@ public final class HudRenderer {
             if (c.splitCards) {
                 int y = 0;
                 for (int i = 0; i < cm.size(); i++) {
-                    int h = 2 * pad + (1 + bodies.get(i).size()) * LH;
+                    int h = 2 * pad + blockH(names.get(i), bodies.get(i));
                     card(g, 0, y, w, h, bc, bg, c.borderWidth);
-                    int ty = y + pad;
-                    Rich.drawAligned(g, f, names.get(i), pad, rw, ty, nc, right);
-                    ty += LH;
-                    for (List<EmojiText.Seg> ln : bodies.get(i)) {
-                        Rich.drawAligned(g, f, ln, pad, rw, ty, WHITE, right);
-                        ty += LH;
-                    }
+                    drawBlock(g, f, names.get(i), bodies.get(i), nc, pad, rw, y + pad, right);
                     y += h + GAP;
                 }
             } else {
                 int total = 0;
-                for (List<List<EmojiText.Seg>> ls : bodies) total += (1 + ls.size()) * LH + GAP;
+                for (int i = 0; i < cm.size(); i++) total += blockH(names.get(i), bodies.get(i)) + GAP;
                 int h = 2 * pad + total - GAP;
                 card(g, 0, 0, w, h, bc, bg, c.borderWidth);
                 int y = pad;
                 for (int i = 0; i < cm.size(); i++) {
-                    Rich.drawAligned(g, f, names.get(i), pad, rw, y, nc, right);
-                    y += LH;
-                    for (List<EmojiText.Seg> ln : bodies.get(i)) {
-                        Rich.drawAligned(g, f, ln, pad, rw, y, WHITE, right);
-                        y += LH;
-                    }
-                    y += GAP;
+                    y = drawBlock(g, f, names.get(i), bodies.get(i), nc, pad, rw, y, right) + GAP;
                 }
             }
         } finally {
@@ -269,7 +280,8 @@ public final class HudRenderer {
             List<List<EmojiText.Seg>> ls = historyLines(f, e, nc, rw);
             if (ls.size() > 4) ls = new ArrayList<>(ls.subList(0, 4));
             blocks.add(ls);
-            total += ls.size() * LH + 1;
+            for (List<EmojiText.Seg> ln : ls) total += Rich.lineH(ln);
+            total += 1;
         }
         int h = 2 * pad + total - 1;
         Matrix3x2fStack m = begin(g, c.x, c.y, scaleOf(c.scale));
@@ -279,7 +291,7 @@ public final class HudRenderer {
             for (List<List<EmojiText.Seg>> ls : blocks) {
                 for (List<EmojiText.Seg> ln : ls) {
                     Rich.drawAligned(g, f, ln, pad, rw, y, WHITE, right);
-                    y += LH;
+                    y += Rich.lineH(ln);
                 }
                 y += 1;
             }
@@ -322,13 +334,14 @@ public final class HudRenderer {
                 if (k < 0.04f) continue;
                 List<EmojiText.Seg> l1 = Rich.parse(e.user(), 0);
                 List<EmojiText.Seg> l2 = Rich.parse(actionText(e), 0);
+                int h1 = Rich.lineH(l1), h2 = Rich.lineH(l2);
                 int w = Math.max(Math.max(Rich.lineWidth(f, l1), Rich.lineWidth(f, l2)) + 2 * pad + 6, 90);
-                int h = 2 * pad + 2 * LH + 1;
+                int h = 2 * pad + h1 + h2 + 1;
                 int x = -w / 2;
                 g.fill(x, y, x + w, y + h, fade(bg, k));
                 border(g, x, y, w, h, p.borderWidth, fade(popupColor(p, e.type(), bc), k));
                 Rich.draw(g, f, l1, -Rich.lineWidth(f, l1) / 2, y + pad, fade(nc, k));
-                Rich.draw(g, f, l2, -Rich.lineWidth(f, l2) / 2, y + pad + LH + 1, fade(WHITE, k));
+                Rich.draw(g, f, l2, -Rich.lineWidth(f, l2) / 2, y + pad + h1 + 1, fade(WHITE, k));
                 y += h + 3;
             }
         } finally {

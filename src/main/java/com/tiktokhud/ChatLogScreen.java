@@ -18,7 +18,6 @@ public class ChatLogScreen extends PanelScreen {
 
     private int top() { return 50; }
     private int bottom() { return height - 48; }
-    private int visible() { return Math.max(1, (bottom() - top() - 6) / 10); }
 
     @Override
     protected void build() {
@@ -42,23 +41,32 @@ public class ChatLogScreen extends PanelScreen {
 
     @Override
     protected void extra(GuiGraphicsExtractor g) {
-        int key = TikTokBridge.historySize() * 31 + filter * 7 + (TikTokHudMod.cfg.tiktok.showEmoji ? 1 : 0);
+        int key = TikTokBridge.historySize() * 31 + filter * 7 + (TikTokHudMod.cfg.tiktok.showEmoji ? 1 : 0)
+                + TikTokHudMod.cfg.tiktok.stickerSize * 131 + TikTokHudMod.cfg.tiktok.emojiSize * 17;
         if (key != builtKey) { builtKey = key; rebuildLines(); }
 
         int l = left();
-        int top = top(), bottom = bottom(), vis = visible();
+        int top = top(), bottom = bottom();
+        int areaH = bottom - top - 6;
         g.fill(l - 2, top, l + 302, bottom, 0xB0101014);
         g.outline(l - 2, top, 304, bottom - top, Config.color(TikTokHudMod.cfg.tiktok.border, 0xFFFF4D8D));
 
         int total = lines.size();
-        scroll = Math.max(0, Math.min(scroll, Math.max(0, total - vis)));
-        int start = Math.max(0, total - vis - scroll);
-        int y = top + 4;
-        for (int i = start; i < Math.min(total, start + vis); i++) {
-            Rich.draw(g, this.font, lines.get(i), l + 4, y, 0xFFFFFFFF);
-            y += 10;
+        scroll = Math.max(0, Math.min(scroll, Math.max(0, total - 1)));
+        int end = total - scroll;                      // baris terakhir yang terlihat (eksklusif)
+        int start = end, used = 0;                     // mundur dari bawah sampai area penuh
+        while (start > 0) {
+            int lh = Rich.lineH(lines.get(start - 1));
+            if (used + lh > areaH) break;
+            used += lh;
+            start--;
         }
-        String info = total == 0 ? "Belum ada pesan." : "Baris " + (start + 1) + "-" + Math.min(total, start + vis) + " dari " + total
+        int y = top + 4;
+        for (int i = start; i < end; i++) {
+            Rich.draw(g, this.font, lines.get(i), l + 4, y, 0xFFFFFFFF);
+            y += Rich.lineH(lines.get(i));
+        }
+        String info = total == 0 ? "Belum ada pesan." : "Baris " + (start + 1) + "-" + end + " dari " + total
                 + "  |  pesan: " + TikTokBridge.historySize();
         g.text(this.font, info, l + 152, bottom + 8, 0xFFAAAAAA, false);
     }

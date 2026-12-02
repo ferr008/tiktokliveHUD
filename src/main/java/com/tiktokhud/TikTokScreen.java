@@ -65,6 +65,8 @@ public class TikTokScreen extends PanelScreen {
             resetArmed = false;
             rebuildWidgets();
         });
+        slider(l, 220, 148, "Ukuran stiker", 8, 64, 1, t.stickerSize, v -> t.stickerSize = (int) Math.round(v));
+        slider(l + 152, 220, 148, "Ukuran emoji", 8, 24, 1, t.emojiSize, v -> t.emojiSize = (int) Math.round(v));
         btn(l, 196, 300, "Buka riwayat chat lengkap", () -> this.minecraft.gui.setScreen(new ChatLogScreen(this)));
     }
 

@@ -15,9 +15,29 @@ final class Rich {
         return EmojiText.parse(s, color, on);
     }
 
+    static final int LH = 10;   // tinggi baris teks standar
+
+    private static int clamp(int v, int lo, int hi) { return Math.max(lo, Math.min(hi, v)); }
+
+    /** Ukuran gambar emoji/stiker di layar (piksel GUI), sesuai pengaturan. */
+    static int imgSize(EmojiText.Seg s) {
+        Config.TikTok t = TikTokHudMod.cfg == null ? null : TikTokHudMod.cfg.tiktok;
+        if (s.emoji() != null) return t == null ? 9 : clamp(t.emojiSize, 6, 48);
+        return t == null ? 18 : clamp(t.stickerSize, 6, 96);
+    }
+
     static int width(Font f, EmojiText.Seg s) {
         if (s.text() != null) return f.width(s.text());
-        return ImageCache.failed(s) ? 0 : ImageCache.SIZE;
+        return ImageCache.failed(s) ? 0 : imgSize(s);
+    }
+
+    /** Tinggi baris: minimal LH, atau lebih tinggi bila ada gambar yang lebih besar. */
+    static int lineH(List<EmojiText.Seg> line) {
+        int h = LH;
+        for (EmojiText.Seg s : line) {
+            if (s.text() == null && !ImageCache.failed(s)) h = Math.max(h, imgSize(s) + 1);
+        }
+        return h;
     }
 
     static int lineWidth(Font f, List<EmojiText.Seg> line) {
@@ -75,14 +95,17 @@ final class Rich {
         return wrap(f, in, maxW).get(0);
     }
 
+    /** Menggambar satu baris; teks dan gambar dirata-tengahkan secara vertikal dalam tinggi barisnya. */
     static void draw(GuiGraphicsExtractor g, Font f, List<EmojiText.Seg> line, int x, int y, int defColor) {
+        int h = lineH(line);
         for (EmojiText.Seg s : line) {
             if (s.text() != null) {
-                g.text(f, s.text(), x, y, s.color() != 0 ? s.color() : defColor, true);
+                g.text(f, s.text(), x, y + (h - LH) / 2, s.color() != 0 ? s.color() : defColor, true);
                 x += f.width(s.text());
             } else if (!ImageCache.failed(s)) {
-                ImageCache.draw(g, s, x, y - 1);
-                x += ImageCache.SIZE;
+                int sz = imgSize(s);
+                ImageCache.draw(g, s, x, y + (h - sz) / 2, sz);
+                x += sz;
             }
         }
     }

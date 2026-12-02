@@ -35,8 +35,8 @@ import java.util.concurrent.Executors;
  * Emoji diunduh sekali dari CDN lalu disimpan di config/tiktokhud-emoji/.
  */
 final class ImageCache {
-    static final int SIZE = 9;          // ukuran gambar di layar (piksel GUI)
-    private static final int TEX = 18;  // ukuran tekstur (2x agar tajam)
+    private static final int TEX_EMOJI = 36;    // resolusi tekstur emoji
+    private static final int TEX_STICKER = 96;  // resolusi tekstur stiker (agar tetap tajam saat dibesarkan)
     private static final String TWEMOJI = "https://cdn.jsdelivr.net/gh/jdecked/twemoji@latest/assets/72x72/";
 
     private static final Map<String, Identifier> READY = new ConcurrentHashMap<>();
@@ -61,12 +61,13 @@ final class ImageCache {
     static boolean failed(EmojiText.Seg s) { return FAILED.contains(keyOf(s)); }
 
     /** Gambar jika sudah siap; kalau belum, mulai memuat. */
-    static void draw(GuiGraphicsExtractor g, EmojiText.Seg s, int x, int y) {
+    static void draw(GuiGraphicsExtractor g, EmojiText.Seg s, int x, int y, int size) {
         String key = keyOf(s);
         Identifier id = READY.get(key);
         if (id != null) {
+            int tex = s.emoji() != null ? TEX_EMOJI : TEX_STICKER;
             // x, y, u, v, width, height, regionWidth, regionHeight, textureWidth, textureHeight
-            g.blit(RenderPipelines.GUI_TEXTURED, id, x, y, 0, 0, SIZE, SIZE, TEX, TEX, TEX, TEX);
+            g.blit(RenderPipelines.GUI_TEXTURED, id, x, y, 0, 0, size, size, tex, tex, tex, tex);
             return;
         }
         if (FAILED.contains(key) || !LOADING.add(key)) return;
@@ -98,6 +99,7 @@ final class ImageCache {
                 TikTokBridge.debug("gambar gagal didecode: " + key);
                 return;
             }
+            final int TEX = s.emoji() != null ? TEX_EMOJI : TEX_STICKER;
             // skala ke kotak TEX x TEX (menjaga rasio), rata tengah
             double k = Math.min((double) TEX / src.getWidth(), (double) TEX / src.getHeight());
             int w = Math.max(1, (int) Math.round(src.getWidth() * k)), h = Math.max(1, (int) Math.round(src.getHeight() * k));

@@ -61,6 +61,8 @@ public final class Config {
         public String nameColor = "#FFD84D";
         public boolean showOnMenu = true;      // tampilkan overlay di menu utama / layar sebelum masuk dunia
         public boolean showEmoji = true;       // gambar emoji & stiker di komentar
+        public int stickerSize = 18;           // ukuran stiker/emote fan club (piksel GUI)
+        public int emojiSize = 9;              // ukuran emoji Unicode (piksel GUI)
 
         public CardCfg stats = new CardCfg();
         public CardCfg alerts = new CardCfg();
