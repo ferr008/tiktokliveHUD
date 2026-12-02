@@ -75,8 +75,24 @@ final class ImageCache {
 
     private static void load(String key, EmojiText.Seg s) {
         try {
-            byte[] raw = s.emoji() != null ? emojiBytes(s.emoji()) : download(s.image());
-            BufferedImage src = raw == null ? null : ImageIO.read(new ByteArrayInputStream(raw));
+            BufferedImage src = null;
+            if (s.emoji() != null) {
+                byte[] raw = emojiBytes(s.emoji());
+                src = raw == null ? null : ImageIO.read(new ByteArrayInputStream(raw));
+            } else {
+                // Java tidak bisa membaca WebP: coba URL asli, lalu varian PNG/JPEG
+                String u = s.image();
+                String[] variants = {u, u.replace(".webp", ".png"), u.replace("webp", "png"), u.replace(".webp", ".jpeg")};
+                for (String v : variants) {
+                    try {
+                        byte[] raw = download(v);
+                        src = raw == null ? null : ImageIO.read(new ByteArrayInputStream(raw));
+                    } catch (Exception ignored) {
+                        src = null;
+                    }
+                    if (src != null) break;
+                }
+            }
             if (src == null) {
                 FAILED.add(key);
                 TikTokBridge.debug("gambar gagal didecode: " + key);

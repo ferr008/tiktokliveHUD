@@ -7,8 +7,12 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.network.chat.Component;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvent;
@@ -49,6 +53,15 @@ public class TikTokHudMod implements ClientModInitializer {
                 ScreenEvents.afterExtract(screen).register((s, graphics, mouseX, mouseY, tickProgress) -> {
                     if (cfg.tiktok.showOnMenu && Minecraft.getInstance().level == null) HudRenderer.renderAll(graphics);
                 }));
+
+        // Tombol "TikTokHUD" di pojok kanan atas menu utama (tombol K hanya bekerja saat bermain)
+        ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
+            if (screen instanceof TitleScreen) {
+                Screens.getButtons(screen).add(Button.builder(Component.literal("TikTokHUD"),
+                        b -> client.gui.setScreen(new TikTokScreen(screen)))
+                        .bounds(screen.width - 84, 6, 78, 20).build());
+            }
+        });
 
         // Koneksi tidak otomatis: pastikan terputus saat game ditutup
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> TikTokBridge.disconnect());

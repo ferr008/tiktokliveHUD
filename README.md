@@ -5,7 +5,7 @@ Tanpa API key, tanpa Node/CMD, tanpa library TikTok: koneksi langsung ke TikTok 
 `java.net.http.WebSocket` + decoder protobuf tulisan sendiri (`Pb.java`).
 
 - Koneksi **manual** (tombol Hubungkan), otomatis putus saat game ditutup
-- Overlay juga tampil di **menu utama** (bisa dimatikan); panel bisa dibuka dari **Mod Menu** (opsional, jika terpasang)
+- Overlay juga tampil di **menu utama** (bisa dimatikan); di menu utama panel dibuka lewat tombol **TikTokHUD** (pojok kanan atas) atau Mod Menu (opsional)
 - Card Stats, Alert, Komentar (nama di atas, teks membungkus), Riwayat; popup atas-tengah
 - Posisi X/Y, skala, lebar, layer, transparansi, **ketebalan border** per card (slider); rata teks kiri/kanan; 1 item 1 card
 - Emoji Unicode ditampilkan sebagai gambar; stiker TikTok (best-effort)

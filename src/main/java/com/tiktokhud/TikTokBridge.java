@@ -64,17 +64,13 @@ public final class TikTokBridge {
         switch (method) {
             case "WebcastChatMessage" -> {
                 String text = Pb.str(f, 3);
-                if (!text.isEmpty()) event("comment", userOf(f, 2), text, 1, true);
+                List<Emote> em = emotesOf(f, 1, 2, 3);
+                String body = em.isEmpty() ? text : mergeEmotes(text, em);
+                if (!body.isEmpty()) event("comment", userOf(f, 2), body, 1, true);
             }
             case "WebcastEmoteChatMessage" -> {
-                StringBuilder sb = new StringBuilder();
-                for (Pb.Field e : f) {
-                    if (e.num() != 3 || e.wt() != 2) continue;
-                    List<Pb.Field> img = Pb.sub(Pb.parse(e.b()), 2);
-                    String url = Pb.str(img, 1);
-                    if (!url.isEmpty()) sb.append(EmojiText.stickerMarker(url));
-                }
-                event("comment", userOf(f, 2), sb.length() > 0 ? sb.toString() : "[stiker]", 1, true);
+                List<Emote> em = emotesOf(f, 1, 2);
+                event("comment", userOf(f, 2), em.isEmpty() ? "[stiker]" : mergeEmotes("", em), 1, true);
             }
             case "WebcastGiftMessage" -> {
                 List<Pb.Field> gd = Pb.sub(f, 15);
@@ -111,6 +107,75 @@ public final class TikTokBridge {
             }
             default -> { }
         }
+    }
+
+
+    // ================= emote / stiker (termasuk emote fan club) =================
+    private record Emote(long index, String id, String url) {}
+
+    /** Pilih URL terbaik dari Image.urlList (field 1, berulang): hindari .webp bila ada alternatif. */
+    private static String bestUrl(List<Pb.Field> image) {
+        String first = "";
+        for (Pb.Field x : image) {
+            if (x.num() != 1 || x.wt() != 2) continue;
+            String u = new String(x.b(), java.nio.charset.StandardCharsets.UTF_8);
+            if (!u.startsWith("http")) continue;
+            if (first.isEmpty()) first = u;
+            if (!u.toLowerCase().contains("webp")) return u;
+        }
+        return first;
+    }
+
+    /** Emote{emoteId=1, image=2}. Mengembalikan null bila bukan emote. */
+    private static Emote parseEmote(List<Pb.Field> e, long index) {
+        String id = Pb.str(e, 1);
+        if (id.isEmpty() || !Pb.looksLikeText(id.getBytes(java.nio.charset.StandardCharsets.UTF_8))) return null;
+        String url = bestUrl(Pb.sub(e, 2));
+        return url.isEmpty() ? null : new Emote(index, id, url);
+    }
+
+    /**
+     * Cari emote di semua field berpanjang-tertentu selain field yang dilewati. Tidak bergantung pada
+     * nomor field daftar emote: bentuk EmoteWithIndex{index=1, emote=2} maupun Emote langsung dikenali.
+     */
+    private static List<Emote> emotesOf(List<Pb.Field> msg, int... skip) {
+        List<Emote> out = new ArrayList<>();
+        for (Pb.Field x : msg) {
+            if (x.wt() != 2) continue;
+            boolean skipIt = false;
+            for (int k : skip) if (k == x.num()) skipIt = true;
+            if (skipIt) continue;
+            List<Pb.Field> a = Pb.parse(x.b());
+            Emote em = parseEmote(a, 0);
+            if (em == null) em = parseEmote(Pb.sub(a, 2), Pb.num(a, 1, 0));
+            if (em != null) out.add(em);
+        }
+        out.sort(java.util.Comparator.comparingLong(Emote::index));
+        if (!out.isEmpty()) debug("emote ditemukan: " + out);
+        return out;
+    }
+
+    private static final java.util.regex.Pattern CODE = java.util.regex.Pattern.compile("\\[[^\\[\\]]{1,40}\\]");
+
+    /** Ganti kode seperti "[laughcry]" dengan gambar emote; jika jumlahnya tidak cocok, tempel gambar di akhir. */
+    private static String mergeEmotes(String text, List<Emote> em) {
+        java.util.regex.Matcher m = CODE.matcher(text);
+        List<int[]> spans = new ArrayList<>();
+        while (m.find()) spans.add(new int[]{m.start(), m.end()});
+        StringBuilder sb = new StringBuilder();
+        if (!spans.isEmpty() && spans.size() == em.size()) {
+            int pos = 0;
+            for (int i = 0; i < spans.size(); i++) {
+                sb.append(text, pos, spans.get(i)[0]).append(EmojiText.stickerMarker(em.get(i).url()));
+                pos = spans.get(i)[1];
+            }
+            sb.append(text.substring(pos));
+            return sb.toString();
+        }
+        sb.append(text);
+        if (!text.isEmpty()) sb.append(' ');
+        for (Emote e : em) sb.append(EmojiText.stickerMarker(e.url()));
+        return sb.toString();
     }
 
     private static String userOf(List<Pb.Field> msg, int userField) {
