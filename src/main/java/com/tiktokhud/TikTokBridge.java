@@ -23,14 +23,12 @@ public final class TikTokBridge {
     private static final List<Entry> comments = new ArrayList<>();
     private static final List<Entry> alerts = new ArrayList<>();
     private static final List<Entry> popups = new ArrayList<>();
+    private static final List<Entry> history = new ArrayList<>();
     private static TikTokLiveClient client;
 
     // ================= lifecycle =================
-    /** Dipanggil saat game start: auto-connect kalau username sudah diisi. */
-    public static void start() {
-        Config.TikTok t = TikTokHudMod.cfg.tiktok;
-        if (t.enabled && !t.username.isBlank()) connect();
-    }
+    /** Koneksi hanya dimulai manual (tombol Hubungkan); tidak ada auto-connect. */
+    public static void start() { }
 
     public static synchronized void connect() {
         String user = TikTokHudMod.cfg.tiktok.username.trim().replace("@", "");
@@ -67,6 +65,16 @@ public final class TikTokBridge {
             case "WebcastChatMessage" -> {
                 String text = Pb.str(f, 3);
                 if (!text.isEmpty()) event("comment", userOf(f, 2), text, 1, true);
+            }
+            case "WebcastEmoteChatMessage" -> {
+                StringBuilder sb = new StringBuilder();
+                for (Pb.Field e : f) {
+                    if (e.num() != 3 || e.wt() != 2) continue;
+                    List<Pb.Field> img = Pb.sub(Pb.parse(e.b()), 2);
+                    String url = Pb.str(img, 1);
+                    if (!url.isEmpty()) sb.append(EmojiText.stickerMarker(url));
+                }
+                event("comment", userOf(f, 2), sb.length() > 0 ? sb.toString() : "[stiker]", 1, true);
             }
             case "WebcastGiftMessage" -> {
                 List<Pb.Field> gd = Pb.sub(f, 15);
@@ -116,6 +124,7 @@ public final class TikTokBridge {
     /** Catat satu event: komentar -> card komentar; lainnya -> card alert (+ popup bila diaktifkan). */
     private static void event(String type, String user, String text, int count, boolean sound) {
         Entry e = new Entry(type, user, text, count, System.currentTimeMillis());
+        push(history, e, 2000);
         if (type.equals("comment")) {
             push(comments, e);
         } else {
@@ -165,11 +174,40 @@ public final class TikTokBridge {
         return out;
     }
 
-    private static void push(List<Entry> list, Entry e) {
+    private static void push(List<Entry> list, Entry e) { push(list, e, 50); }
+
+    private static void push(List<Entry> list, Entry e, int cap) {
         synchronized (list) {
             list.add(e);
-            while (list.size() > 50) list.remove(0);
+            while (list.size() > cap) list.remove(0);
         }
+    }
+
+    // ================= riwayat & hapus =================
+    /** Salinan riwayat (urut dari lama ke baru). */
+    public static List<Entry> history(boolean withComments, boolean withAlerts) {
+        List<Entry> out = new ArrayList<>();
+        synchronized (history) {
+            for (Entry e : history) {
+                boolean isComment = e.type().equals("comment");
+                if ((isComment && withComments) || (!isComment && withAlerts)) out.add(e);
+            }
+        }
+        return out;
+    }
+
+    public static int historySize() { synchronized (history) { return history.size(); } }
+
+    public static void clearComments() { synchronized (comments) { comments.clear(); } }
+    public static void clearAlerts() { synchronized (alerts) { alerts.clear(); } synchronized (popups) { popups.clear(); } }
+    public static void clearHistory() { synchronized (history) { history.clear(); } }
+
+    /** Hapus semua data tampilan (komentar, alert, popup, riwayat). Statistik live tetap bila sedang terhubung. */
+    public static void clearAll() {
+        clearComments();
+        clearAlerts();
+        clearHistory();
+        if (!connected) { viewers = -1; likes = -1; }
     }
 
     // ================= debug =================

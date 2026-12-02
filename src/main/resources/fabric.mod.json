@@ -8,12 +8,16 @@
   "license": "MIT",
   "environment": "client",
   "entrypoints": {
-    "client": ["com.tiktokhud.TikTokHudMod"]
+    "client": ["com.tiktokhud.TikTokHudMod"],
+    "modmenu": ["com.tiktokhud.TikTokModMenu"]
   },
   "depends": {
     "fabricloader": ">=0.19.0",
     "minecraft": "~26.3",
     "java": ">=25",
     "fabric-api": "*"
+  },
+  "suggests": {
+    "modmenu": "*"
   }
 }

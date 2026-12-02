@@ -6,6 +6,9 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import org.joml.Matrix3x2fStack;
 
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -14,8 +17,15 @@ import java.util.List;
 public final class HudRenderer {
     private static final int WHITE = 0xFFFFFFFF, DIM = 0xFF787878;
     private static final int PAD = 5, LH = 10, GAP = 3, MAX_LINES = 8;
+    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault());
 
+    /** Dipanggil oleh HUD (saat bermain). */
     public static void render(GuiGraphicsExtractor g, DeltaTracker dt) {
+        renderAll(g);
+    }
+
+    /** Dipakai juga oleh layar menu (sebelum masuk dunia). */
+    public static void renderAll(GuiGraphicsExtractor g) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.font == null || TikTokHudMod.cfg == null) return;
         Config.TikTok t = TikTokHudMod.cfg.tiktok;
@@ -25,13 +35,15 @@ public final class HudRenderer {
         int nc = Config.color(t.nameColor, 0xFFFFD84D);
 
         // urutan gambar berdasarkan "layer" (stabil: yang sama tetap urutan default)
-        Integer[] order = {0, 1, 2};
-        Arrays.sort(order, Comparator.comparingInt(i -> i == 0 ? t.stats.layer : i == 1 ? t.alerts.layer : t.comments.layer));
+        Integer[] order = {0, 1, 2, 3};
+        Arrays.sort(order, Comparator.comparingInt(i -> i == 0 ? t.stats.layer : i == 1 ? t.alerts.layer
+                : i == 2 ? t.comments.layer : t.log.layer));
         for (int i : order) {
             switch (i) {
                 case 0 -> { if (t.stats.enabled) stats(g, f, t, bc); }
                 case 1 -> { if (t.alerts.enabled) alerts(g, f, t, bc, nc); }
-                default -> { if (t.comments.enabled) comments(g, f, t, bc, nc); }
+                case 2 -> { if (t.comments.enabled) comments(g, f, t, bc, nc); }
+                default -> { if (t.log.enabled) log(g, f, t, bc, nc); }
             }
         }
         if (t.popup.enabled) popups(g, f, t, bc, nc, mc.getWindow().getGuiScaledWidth());
@@ -59,54 +71,26 @@ public final class HudRenderer {
 
     private static boolean isRight(Config.CardCfg c) { return "RIGHT".equals(c.align); }
 
-    private static void card(GuiGraphicsExtractor g, int x, int y, int w, int h, int border, int bg) {
-        g.fill(x, y, x + w, y + h, bg);
-        g.outline(x, y, w, h, border);
+    /** Jarak isi ke tepi card; bertambah mengikuti ketebalan border. */
+    private static int pad(int borderWidth) { return PAD + Math.max(1, borderWidth) - 1; }
+
+    private static void border(GuiGraphicsExtractor g, int x, int y, int w, int h, int t, int color) {
+        t = Math.max(1, Math.min(t, Math.min(w, h) / 2));
+        g.fill(x, y, x + w, y + t, color);
+        g.fill(x, y + h - t, x + w, y + h, color);
+        g.fill(x, y + t, x + t, y + h - t, color);
+        g.fill(x + w - t, y + t, x + w, y + h - t, color);
     }
 
-    /** Teks (dipotong bila terlalu panjang) rata kiri/kanan di area [rx, rx+rw]. */
+    private static void card(GuiGraphicsExtractor g, int x, int y, int w, int h, int bc, int bg, int t) {
+        g.fill(x, y, x + w, y + h, bg);
+        border(g, x, y, w, h, t, bc);
+    }
+
     private static void aligned(GuiGraphicsExtractor g, Font f, String s, int rx, int rw, int y, int color, boolean right) {
         String t = f.plainSubstrByWidth(s, rw);
         int x = right ? rx + rw - f.width(t) : rx;
         g.text(f, t, x, y, color, true);
-    }
-
-    /** "nama pesan" satu baris, warna nama terpisah. */
-    private static void line(GuiGraphicsExtractor g, Font f, String name, String msg, int nameColor,
-                             int rx, int rw, int y, boolean right) {
-        String n = name + " ";
-        int nw = f.width(n);
-        String m = f.plainSubstrByWidth(msg, Math.max(0, rw - nw));
-        int total = nw + f.width(m);
-        int x = right ? rx + rw - total : rx;
-        g.text(f, n, x, y, nameColor, true);
-        g.text(f, m, x + nw, y, WHITE, true);
-    }
-
-    /** Word-wrap berdasarkan lebar piksel; kata yang terlalu panjang dipecah. */
-    static List<String> wrap(Font f, String s, int maxW) {
-        List<String> out = new ArrayList<>();
-        StringBuilder cur = new StringBuilder();
-        for (String word : s.split(" ")) {
-            while (f.width(word) > maxW && word.length() > 1) {
-                String part = f.plainSubstrByWidth(word, maxW);
-                if (part.isEmpty()) part = word.substring(0, 1);
-                if (cur.length() > 0) { out.add(cur.toString()); cur.setLength(0); }
-                out.add(part);
-                word = word.substring(part.length());
-            }
-            String test = cur.length() == 0 ? word : cur + " " + word;
-            if (f.width(test) <= maxW) {
-                cur.setLength(0);
-                cur.append(test);
-            } else {
-                if (cur.length() > 0) out.add(cur.toString());
-                cur.setLength(0);
-                cur.append(word);
-            }
-        }
-        if (cur.length() > 0 || out.isEmpty()) out.add(cur.toString());
-        return out;
     }
 
     private static String fmt(long n) {
@@ -136,17 +120,24 @@ public final class HudRenderer {
         };
     }
 
+    /** Satu baris "nama aksi" yang dipotong bila kepanjangan. */
+    private static List<EmojiText.Seg> alertLine(Font f, TikTokBridge.Entry e, int nc, int rw) {
+        List<EmojiText.Seg> segs = Rich.concat(Rich.parse(e.user() + " ", nc), Rich.parse(actionText(e), 0));
+        return Rich.single(f, segs, rw);
+    }
+
     // ================= Stats =================
     private static void stats(GuiGraphicsExtractor g, Font f, Config.TikTok t, int bc) {
         Config.CardCfg c = t.stats;
-        int w = Math.max(60, c.width), h = 2 * PAD + LH;
+        int pad = pad(c.borderWidth);
+        int w = Math.max(60, c.width), h = 2 * pad + LH;
         Matrix3x2fStack m = begin(g, c.x, c.y, scaleOf(c.scale));
         try {
-            card(g, 0, 0, w, h, bc, bgOf(c.bgOpacity));
+            card(g, 0, 0, w, h, bc, bgOf(c.bgOpacity), c.borderWidth);
             String s = TikTokBridge.connected
                     ? "Views " + fmt(TikTokBridge.viewers) + "   Likes " + fmt(TikTokBridge.likes)
-                    : "TikTok belum terhubung (tekan K)";
-            aligned(g, f, s, PAD, w - 2 * PAD, PAD, TikTokBridge.connected ? WHITE : DIM, isRight(c));
+                    : "TikTok belum terhubung";
+            aligned(g, f, s, pad, w - 2 * pad, pad, TikTokBridge.connected ? WHITE : DIM, isRight(c));
         } finally {
             m.popMatrix();
         }
@@ -162,24 +153,25 @@ public final class HudRenderer {
         if (al.size() > max) al = al.subList(al.size() - max, al.size());
         if (al.isEmpty()) return;
 
-        int w = Math.max(60, c.width), rw = w - 2 * PAD;
+        int pad = pad(c.borderWidth);
+        int w = Math.max(60, c.width), rw = w - 2 * pad;
         boolean right = isRight(c);
         int bg = bgOf(c.bgOpacity);
         Matrix3x2fStack m = begin(g, c.x, c.y, scaleOf(c.scale));
         try {
             if (c.splitCards) {
-                int y = 0, h = 2 * PAD + LH;
+                int y = 0, h = 2 * pad + LH;
                 for (TikTokBridge.Entry e : al) {
-                    card(g, 0, y, w, h, bc, bg);
-                    line(g, f, e.user(), actionText(e), nc, PAD, rw, y + PAD, right);
+                    card(g, 0, y, w, h, bc, bg, c.borderWidth);
+                    Rich.drawAligned(g, f, alertLine(f, e, nc, rw), pad, rw, y + pad, WHITE, right);
                     y += h + GAP;
                 }
             } else {
-                int h = 2 * PAD + al.size() * (LH + 1) - 1;
-                card(g, 0, 0, w, h, bc, bg);
-                int y = PAD;
+                int h = 2 * pad + al.size() * (LH + 1) - 1;
+                card(g, 0, 0, w, h, bc, bg, c.borderWidth);
+                int y = pad;
                 for (TikTokBridge.Entry e : al) {
-                    line(g, f, e.user(), actionText(e), nc, PAD, rw, y, right);
+                    Rich.drawAligned(g, f, alertLine(f, e, nc, rw), pad, rw, y, WHITE, right);
                     y += LH + 1;
                 }
             }
@@ -194,14 +186,17 @@ public final class HudRenderer {
         List<TikTokBridge.Entry> cm = TikTokBridge.recentComments(Math.max(1, c.maxItems), age(c));
         if (cm.isEmpty()) return;
 
-        int w = Math.max(60, c.width), rw = w - 2 * PAD;
+        int pad = pad(c.borderWidth);
+        int w = Math.max(60, c.width), rw = w - 2 * pad;
         boolean right = isRight(c);
         int bg = bgOf(c.bgOpacity);
-        List<List<String>> wrapped = new ArrayList<>();
+        List<List<EmojiText.Seg>> names = new ArrayList<>();
+        List<List<List<EmojiText.Seg>>> bodies = new ArrayList<>();
         for (TikTokBridge.Entry e : cm) {
-            List<String> ls = wrap(f, e.text(), rw);
+            names.add(Rich.single(f, Rich.parse(e.user(), nc), rw));
+            List<List<EmojiText.Seg>> ls = Rich.wrap(f, Rich.parse(e.text(), 0), rw);
             if (ls.size() > MAX_LINES) ls = new ArrayList<>(ls.subList(0, MAX_LINES));
-            wrapped.add(ls);
+            bodies.add(ls);
         }
 
         Matrix3x2fStack m = begin(g, c.x, c.y, scaleOf(c.scale));
@@ -209,32 +204,84 @@ public final class HudRenderer {
             if (c.splitCards) {
                 int y = 0;
                 for (int i = 0; i < cm.size(); i++) {
-                    int h = 2 * PAD + (1 + wrapped.get(i).size()) * LH;
-                    card(g, 0, y, w, h, bc, bg);
-                    int ty = y + PAD;
-                    aligned(g, f, cm.get(i).user(), PAD, rw, ty, nc, right);
+                    int h = 2 * pad + (1 + bodies.get(i).size()) * LH;
+                    card(g, 0, y, w, h, bc, bg, c.borderWidth);
+                    int ty = y + pad;
+                    Rich.drawAligned(g, f, names.get(i), pad, rw, ty, nc, right);
                     ty += LH;
-                    for (String ln : wrapped.get(i)) {
-                        aligned(g, f, ln, PAD, rw, ty, WHITE, right);
+                    for (List<EmojiText.Seg> ln : bodies.get(i)) {
+                        Rich.drawAligned(g, f, ln, pad, rw, ty, WHITE, right);
                         ty += LH;
                     }
                     y += h + GAP;
                 }
             } else {
                 int total = 0;
-                for (List<String> ls : wrapped) total += (1 + ls.size()) * LH + GAP;
-                int h = 2 * PAD + total - GAP;
-                card(g, 0, 0, w, h, bc, bg);
-                int y = PAD;
+                for (List<List<EmojiText.Seg>> ls : bodies) total += (1 + ls.size()) * LH + GAP;
+                int h = 2 * pad + total - GAP;
+                card(g, 0, 0, w, h, bc, bg, c.borderWidth);
+                int y = pad;
                 for (int i = 0; i < cm.size(); i++) {
-                    aligned(g, f, cm.get(i).user(), PAD, rw, y, nc, right);
+                    Rich.drawAligned(g, f, names.get(i), pad, rw, y, nc, right);
                     y += LH;
-                    for (String ln : wrapped.get(i)) {
-                        aligned(g, f, ln, PAD, rw, y, WHITE, right);
+                    for (List<EmojiText.Seg> ln : bodies.get(i)) {
+                        Rich.drawAligned(g, f, ln, pad, rw, y, WHITE, right);
                         y += LH;
                     }
                     y += GAP;
                 }
+            }
+        } finally {
+            m.popMatrix();
+        }
+    }
+
+    // ================= Riwayat (daftar chat berurutan) =================
+    /** Baris-baris satu entri riwayat: "[HH:mm] nama: pesan" / "[HH:mm] nama aksi". */
+    static List<List<EmojiText.Seg>> historyLines(Font f, TikTokBridge.Entry e, int nc, int width) {
+        List<EmojiText.Seg> segs = new ArrayList<>(Rich.parse(TIME.format(Instant.ofEpochMilli(e.at())) + " ", DIM));
+        if (e.type().equals("comment")) {
+            segs.addAll(Rich.parse(e.user() + ": ", nc));
+            segs.addAll(Rich.parse(e.text(), 0));
+        } else {
+            segs.addAll(Rich.parse(e.user() + " ", nc));
+            segs.addAll(Rich.parse(actionText(e), 0));
+        }
+        return Rich.wrap(f, segs, width);
+    }
+
+    private static void log(GuiGraphicsExtractor g, Font f, Config.TikTok t, int bc, int nc) {
+        Config.CardCfg c = t.log;
+        List<TikTokBridge.Entry> all = TikTokBridge.history(true, t.logIncludeAlerts);
+        long minAt = System.currentTimeMillis() - age(c);
+        List<TikTokBridge.Entry> items = new ArrayList<>();
+        for (TikTokBridge.Entry e : all) if (e.at() >= minAt) items.add(e);
+        int max = Math.max(1, c.maxItems);
+        if (items.size() > max) items = items.subList(items.size() - max, items.size());
+        if (items.isEmpty()) return;
+
+        int pad = pad(c.borderWidth);
+        int w = Math.max(60, c.width), rw = w - 2 * pad;
+        boolean right = isRight(c);
+        List<List<List<EmojiText.Seg>>> blocks = new ArrayList<>();
+        int total = 0;
+        for (TikTokBridge.Entry e : items) {
+            List<List<EmojiText.Seg>> ls = historyLines(f, e, nc, rw);
+            if (ls.size() > 4) ls = new ArrayList<>(ls.subList(0, 4));
+            blocks.add(ls);
+            total += ls.size() * LH + 1;
+        }
+        int h = 2 * pad + total - 1;
+        Matrix3x2fStack m = begin(g, c.x, c.y, scaleOf(c.scale));
+        try {
+            card(g, 0, 0, w, h, bc, bgOf(c.bgOpacity), c.borderWidth);
+            int y = pad;
+            for (List<List<EmojiText.Seg>> ls : blocks) {
+                for (List<EmojiText.Seg> ln : ls) {
+                    Rich.drawAligned(g, f, ln, pad, rw, y, WHITE, right);
+                    y += LH;
+                }
+                y += 1;
             }
         } finally {
             m.popMatrix();
@@ -264,6 +311,7 @@ public final class HudRenderer {
         if (ps.isEmpty()) return;
         long now = System.currentTimeMillis();
         int bg = bgOf(p.bgOpacity);
+        int pad = pad(p.borderWidth);
 
         Matrix3x2fStack m = begin(g, screenW / 2, Math.max(0, p.topGap), scaleOf(p.scale));
         try {
@@ -272,15 +320,15 @@ public final class HudRenderer {
                 long ageMs = now - e.at();
                 float k = ageMs > dur - 400 ? Math.max(0f, (dur - ageMs) / 400f) : 1f;
                 if (k < 0.04f) continue;
-                String l1 = e.user();
-                String l2 = actionText(e);
-                int w = Math.max(Math.max(f.width(l1), f.width(l2)) + 2 * PAD + 6, 90);
-                int h = 2 * PAD + 2 * LH + 1;
+                List<EmojiText.Seg> l1 = Rich.parse(e.user(), 0);
+                List<EmojiText.Seg> l2 = Rich.parse(actionText(e), 0);
+                int w = Math.max(Math.max(Rich.lineWidth(f, l1), Rich.lineWidth(f, l2)) + 2 * pad + 6, 90);
+                int h = 2 * pad + 2 * LH + 1;
                 int x = -w / 2;
                 g.fill(x, y, x + w, y + h, fade(bg, k));
-                g.outline(x, y, w, h, fade(popupColor(p, e.type(), bc), k));
-                g.text(f, l1, -f.width(l1) / 2, y + PAD, fade(nc, k), true);
-                g.text(f, l2, -f.width(l2) / 2, y + PAD + LH + 1, fade(WHITE, k), true);
+                border(g, x, y, w, h, p.borderWidth, fade(popupColor(p, e.type(), bc), k));
+                Rich.draw(g, f, l1, -Rich.lineWidth(f, l1) / 2, y + pad, fade(nc, k));
+                Rich.draw(g, f, l2, -Rich.lineWidth(f, l2) / 2, y + pad + LH + 1, fade(WHITE, k));
                 y += h + 3;
             }
         } finally {

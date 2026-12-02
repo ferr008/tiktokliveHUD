@@ -2,9 +2,11 @@ package com.tiktokhud;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
@@ -14,7 +16,7 @@ import net.minecraft.sounds.SoundEvent;
 public class TikTokHudMod implements ClientModInitializer {
     public static final String ID = "tiktokhud";
     public static Config cfg;
-    private static KeyMapping tiktokKey;
+    private static KeyMapping tiktokKey, logKey;
 
     public static Identifier id(String path) {
         return Identifier.fromNamespaceAndPath(ID, path);
@@ -31,12 +33,25 @@ public class TikTokHudMod implements ClientModInitializer {
         KeyMapping.Category cat = KeyMapping.Category.register(id("main"));
         tiktokKey = KeyMappingHelper.registerKeyMapping(
                 new KeyMapping("key.tiktokhud.tiktok", InputConstants.Type.KEYBOARD, InputConstants.KEY_K, cat));
+        logKey = KeyMappingHelper.registerKeyMapping(
+                new KeyMapping("key.tiktokhud.log", InputConstants.Type.KEYBOARD, InputConstants.KEY_J, cat));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (tiktokKey.consumeClick()) client.gui.setScreen(new TikTokScreen(client.gui.screen()));
+            while (logKey.consumeClick()) client.gui.setScreen(new ChatLogScreen(client.gui.screen()));
         });
 
+        // Overlay saat bermain
         HudElementRegistry.addLast(id("overlay"), HudRenderer::render);
+
+        // Overlay di menu utama & layar lain sebelum masuk dunia
+        ScreenEvents.BEFORE_INIT.register((client, screen, scaledWidth, scaledHeight) ->
+                ScreenEvents.afterExtract(screen).register((s, graphics, mouseX, mouseY, tickProgress) -> {
+                    if (cfg.tiktok.showOnMenu && Minecraft.getInstance().level == null) HudRenderer.renderAll(graphics);
+                }));
+
+        // Koneksi tidak otomatis: pastikan terputus saat game ditutup
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> TikTokBridge.disconnect());
 
         TikTokBridge.start();
     }

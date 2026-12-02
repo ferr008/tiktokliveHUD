@@ -6,8 +6,10 @@ import net.minecraft.client.gui.screens.Screen;
 /** Panel pengaturan overlay TikTok (bertab). */
 public class TikTokScreen extends PanelScreen {
     private static int page = 0;
-    private static final String[] TABS = {"Umum", "Stats", "Alert", "Komen", "Popup", "Suara"};
+    private static boolean resetArmed = false;
+    private static final String[] TABS = {"Umum", "Stats", "Alert", "Komen", "Log", "Popup", "Suara"};
     private static final String[] NAMES = {"Komentar", "Gift", "Follow", "Share", "Join", "Like"};
+    private static final int POPUP_ROW_Y = 172;
 
     public TikTokScreen(Screen parent) { super("TikTok Overlay", parent); }
 
@@ -17,18 +19,21 @@ public class TikTokScreen extends PanelScreen {
         int l = left();
         for (int i = 0; i < TABS.length; i++) {
             int idx = i;
-            btn(l + i * 50, 22, 48, i == page ? "[" + TABS[i] + "]" : TABS[i], () -> { page = idx; rebuildWidgets(); });
+            btn(l + i * 43, 22, 42, i == page ? "[" + TABS[i] + "]" : TABS[i],
+                    () -> { page = idx; resetArmed = false; rebuildWidgets(); });
         }
         switch (page) {
             case 0 -> general(t, l);
             case 1 -> stats(t, l);
             case 2 -> alerts(t, l);
             case 3 -> comments(t, l);
-            case 4 -> popup(t, l);
+            case 4 -> logPage(t, l);
+            case 5 -> popup(t, l);
             default -> sounds(t, l);
         }
     }
 
+    // ---------------- Umum ----------------
     private void general(Config.TikTok t, int l) {
         label("Username", l, 58);
         box(l + 52, 54, 150, t.username, 40, v -> t.username = v.trim().replace("@", ""));
@@ -38,19 +43,34 @@ public class TikTokScreen extends PanelScreen {
             else { TikTokHudMod.saveConfig(); TikTokBridge.connect(); }
             rebuildWidgets();
         });
-        label("Cukup username (tanpa @). Kamu harus sedang LIVE.", l, 82);
+        label("Koneksi manual (tidak otomatis) dan putus saat game ditutup.", l, 80);
 
-        btn(l, 102, 148, "Tes overlay", TikTokBridge::demo);
-        toggle(l + 152, 102, 148, "Overlay", () -> t.enabled, v -> t.enabled = v);
+        btn(l, 94, 148, "Tes overlay", TikTokBridge::demo);
+        toggle(l + 152, 94, 148, "Overlay", () -> t.enabled, v -> t.enabled = v);
+        toggle(l, 118, 148, "Di menu utama", () -> t.showOnMenu, v -> t.showOnMenu = v);
+        toggle(l + 152, 118, 148, "Emoji/stiker", () -> t.showEmoji, v -> t.showEmoji = v);
 
-        label("Border", l, 134);
-        box(l + 40, 130, 90, t.border, 9, v -> t.border = v);
-        label("Nama", l + 150, 134);
-        box(l + 182, 130, 90, t.nameColor, 9, v -> t.nameColor = v);
+        label("Border", l, 148);
+        box(l + 40, 144, 90, t.border, 9, v -> t.border = v);
+        label("Nama", l + 150, 148);
+        box(l + 182, 144, 90, t.nameColor, 9, v -> t.nameColor = v);
+
+        btn(l, 172, 148, "Hapus semua log", () -> { TikTokBridge.clearAll(); rebuildWidgets(); });
+        btn(l + 152, 172, 148, resetArmed ? "Yakin? Klik lagi" : "Reset pengaturan", () -> {
+            if (!resetArmed) { resetArmed = true; rebuildWidgets(); return; }
+            String user = TikTokHudMod.cfg.tiktok.username;
+            TikTokHudMod.cfg.tiktok = Config.freshTikTok();
+            TikTokHudMod.cfg.tiktok.username = user;
+            TikTokHudMod.saveConfig();
+            resetArmed = false;
+            rebuildWidgets();
+        });
+        btn(l, 196, 300, "Buka riwayat chat lengkap", () -> this.minecraft.gui.setScreen(new ChatLogScreen(this)));
     }
 
-    /** Baris-baris umum sebuah card: Tampil/Rata/Layer, X/Y, Skala/Lebar, Transparansi. Mengembalikan y berikutnya. */
-    private int cardRows(int l, Config.CardCfg c, boolean splitOption) {
+    // ---------------- baris card ----------------
+    /** Tampil/Rata/Layer, X/Y, Skala/Lebar, Transparansi/Border. Mengembalikan y berikutnya. */
+    private int cardRows(int l, Config.CardCfg c) {
         int y = 52;
         toggle(l, y, 98, "Tampil", () -> c.enabled, v -> c.enabled = v);
         cycle(l + 101, y, 98, "Teks", () -> c.align, v -> c.align = v, "LEFT", "RIGHT");
@@ -63,7 +83,7 @@ public class TikTokScreen extends PanelScreen {
         slider(l + 152, y, 148, "Lebar", 60, 400, 1, c.width, v -> c.width = (int) Math.round(v));
         y += 24;
         slider(l, y, 148, "Transparansi", 0, 100, 5, c.bgOpacity, v -> c.bgOpacity = (int) Math.round(v));
-        if (splitOption) toggle(l + 152, y, 148, "1 item 1 card", () -> c.splitCards, v -> c.splitCards = v);
+        slider(l + 152, y, 148, "Tebal border", 1, 6, 1, c.borderWidth, v -> c.borderWidth = (int) Math.round(v));
         return y + 24;
     }
 
@@ -76,11 +96,14 @@ public class TikTokScreen extends PanelScreen {
     }
 
     private void stats(Config.TikTok t, int l) {
-        cardRows(l, t.stats, false);
+        cardRows(l, t.stats);
     }
 
     private void alerts(Config.TikTok t, int l) {
-        int y = cardRows(l, t.alerts, true);
+        int y = cardRows(l, t.alerts);
+        toggle(l, y, 148, "1 item 1 card", () -> t.alerts.splitCards, v -> t.alerts.splitCards = v);
+        btn(l + 152, y, 148, "Hapus alert", () -> TikTokBridge.clearAlerts());
+        y += 24;
         y = timeoutRows(y, l, t.alerts);
         label("Tampilkan di card Alert:", l, y + 2);
         y += 14;
@@ -91,10 +114,26 @@ public class TikTokScreen extends PanelScreen {
     }
 
     private void comments(Config.TikTok t, int l) {
-        int y = cardRows(l, t.comments, true);
+        int y = cardRows(l, t.comments);
+        toggle(l, y, 148, "1 komen 1 card", () -> t.comments.splitCards, v -> t.comments.splitCards = v);
+        btn(l + 152, y, 148, "Hapus komentar", () -> TikTokBridge.clearComments());
+        y += 24;
         timeoutRows(y, l, t.comments);
     }
 
+    private void logPage(Config.TikTok t, int l) {
+        int y = cardRows(l, t.log);
+        toggle(l, y, 148, "Sertakan alert", () -> t.logIncludeAlerts, v -> t.logIncludeAlerts = v);
+        btn(l + 152, y, 148, "Hapus riwayat", () -> TikTokBridge.clearHistory());
+        y += 24;
+        toggle(l, y, 148, "Timeout", () -> t.log.timeoutOn, v -> t.log.timeoutOn = v);
+        slider(l + 152, y, 148, "Detik", 1, 600, 1, t.log.timeoutSec, v -> t.log.timeoutSec = (int) Math.round(v));
+        y += 24;
+        slider(l, y, 148, "Baris tampil", 1, 30, 1, t.log.maxItems, v -> t.log.maxItems = (int) Math.round(v));
+        btn(l + 152, y, 148, "Riwayat lengkap", () -> this.minecraft.gui.setScreen(new ChatLogScreen(this)));
+    }
+
+    // ---------------- Popup ----------------
     private void popup(Config.TikTok t, int l) {
         Config.Popup p = t.popup;
         toggle(l, 52, 148, "Popup", () -> p.enabled, v -> p.enabled = v);
@@ -103,12 +142,13 @@ public class TikTokScreen extends PanelScreen {
         slider(l + 152, 76, 148, "Jarak atas", 0, 200, 1, p.topGap, v -> p.topGap = (int) Math.round(v));
         slider(l, 100, 148, "Durasi (dtk)", 1, 15, 0.5, p.durationSec, v -> p.durationSec = v.floatValue());
         slider(l + 152, 100, 148, "Transparansi", 0, 100, 5, p.bgOpacity, v -> p.bgOpacity = (int) Math.round(v));
+        slider(l, 124, 148, "Tebal border", 1, 6, 1, p.borderWidth, v -> p.borderWidth = (int) Math.round(v));
 
-        label("Tampilkan popup & warna border (hex):", l, 130);
-        popupRow(l, 142, "Join", () -> p.join, v -> p.join = v, p.joinColor, v -> p.joinColor = v);
-        popupRow(l, 164, "Follow", () -> p.follow, v -> p.follow = v, p.followColor, v -> p.followColor = v);
-        popupRow(l, 186, "Gift", () -> p.gift, v -> p.gift = v, p.giftColor, v -> p.giftColor = v);
-        popupRow(l, 208, "Share", () -> p.share, v -> p.share = v, p.shareColor, v -> p.shareColor = v);
+        label("Tampilkan popup & warna border (hex):", l, POPUP_ROW_Y - 12);
+        popupRow(l, POPUP_ROW_Y, "Join", () -> p.join, v -> p.join = v, p.joinColor, v -> p.joinColor = v);
+        popupRow(l, POPUP_ROW_Y + 22, "Follow", () -> p.follow, v -> p.follow = v, p.followColor, v -> p.followColor = v);
+        popupRow(l, POPUP_ROW_Y + 44, "Gift", () -> p.gift, v -> p.gift = v, p.giftColor, v -> p.giftColor = v);
+        popupRow(l, POPUP_ROW_Y + 66, "Share", () -> p.share, v -> p.share = v, p.shareColor, v -> p.shareColor = v);
     }
 
     private void popupRow(int l, int y, String name, java.util.function.BooleanSupplier get,
@@ -117,6 +157,7 @@ public class TikTokScreen extends PanelScreen {
         box(l + 116, y + 1, 90, color, 9, setColor);
     }
 
+    // ---------------- Suara ----------------
     private static int soundSel = 0;
 
     private void sounds(Config.TikTok t, int l) {
@@ -126,12 +167,11 @@ public class TikTokScreen extends PanelScreen {
         label("Pilih event:", l, 82);
         for (int i = 0; i < Config.EVENTS.length; i++) {
             int idx = i;
-            btn(l + i * 50, 92, 48, i == soundSel ? "[" + NAMES[i].substring(0, Math.min(4, NAMES[i].length())) + "]"
-                    : NAMES[i].substring(0, Math.min(4, NAMES[i].length())), () -> { soundSel = idx; rebuildWidgets(); });
+            String nm = NAMES[i].substring(0, Math.min(4, NAMES[i].length()));
+            btn(l + i * 50, 92, 48, i == soundSel ? "[" + nm + "]" : nm, () -> { soundSel = idx; rebuildWidgets(); });
         }
 
-        String ev = Config.EVENTS[soundSel];
-        Config.SoundCfg s = t.sounds.get(ev);
+        Config.SoundCfg s = t.sounds.get(Config.EVENTS[soundSel]);
         label("Pengaturan suara: " + NAMES[soundSel], l, 120);
         toggle(l, 132, 98, "Aktif", () -> s.enabled, v -> s.enabled = v);
         btn(l + 101, 132, 98, "Tes suara", () -> TikTokHudMod.playSound(s));
@@ -144,11 +184,11 @@ public class TikTokScreen extends PanelScreen {
 
     @Override
     protected void extra(GuiGraphicsExtractor g) {
-        if (page == 4) {
+        if (page == 5) {
             Config.Popup p = TikTokHudMod.cfg.tiktok.popup;
             String[] cols = {p.joinColor, p.followColor, p.giftColor, p.shareColor};
             for (int i = 0; i < 4; i++) {
-                int x = left() + 212, y = 143 + i * 22;
+                int x = left() + 212, y = POPUP_ROW_Y + 1 + i * 22;
                 int c = Config.color(cols[i], 0xFFFFFFFF);
                 g.fill(x, y, x + 18, y + 16, c);
                 g.outline(x, y, 18, 16, 0xFF000000);

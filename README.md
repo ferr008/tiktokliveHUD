@@ -1,15 +1,21 @@
 # TikTokHUD (Fabric, Minecraft Java 26.3)
 
-Overlay TikTok Live di dalam game. Tekan **K** -> isi **username** -> Hubungkan (saat kamu LIVE).
+Overlay TikTok Live di dalam game. Tekan **K** (panel) / **J** (riwayat chat) -> isi **username** -> Hubungkan (saat kamu LIVE).
 Tanpa API key, tanpa Node/CMD, tanpa library TikTok: koneksi langsung ke TikTok lewat
 `java.net.http.WebSocket` + decoder protobuf tulisan sendiri (`Pb.java`).
 
-- Card Stats (views, likes), Alert (join/follow/gift/share), Komentar (nama di atas, teks membungkus)
-- Posisi X/Y, skala, lebar, layer, transparansi per card (slider); rata teks kiri/kanan; 1 item 1 card
-- Popup notifikasi atas-tengah, warna border per jenis event
+- Koneksi **manual** (tombol Hubungkan), otomatis putus saat game ditutup
+- Overlay juga tampil di **menu utama** (bisa dimatikan); panel bisa dibuka dari **Mod Menu** (opsional, jika terpasang)
+- Card Stats, Alert, Komentar (nama di atas, teks membungkus), Riwayat; popup atas-tengah
+- Posisi X/Y, skala, lebar, layer, transparansi, **ketebalan border** per card (slider); rata teks kiri/kanan; 1 item 1 card
+- Emoji Unicode ditampilkan sebagai gambar; stiker TikTok (best-effort)
+- Hapus log (komentar/alert/riwayat/semua) dan Reset pengaturan
 - Suara per event (volume, pitch, jeda) + volume master
 
-Alur koneksi mengikuti implementasi terbuka PirateTok (0BSD). Ini tidak resmi: TikTok bisa mengubahnya kapan saja.
-Struktur pesan awal dicatat di `config/tiktokhud-debug.log` untuk diagnosa.
+## Catatan
+- Alur koneksi mengikuti implementasi terbuka PirateTok (0BSD). Tidak resmi: TikTok bisa mengubahnya kapan saja.
+- Gambar emoji: [Twemoji](https://github.com/jdecked/twemoji) (c) Twitter, Inc & kontributor, CC-BY 4.0.
+  Diunduh sekali dari CDN jsDelivr lalu disimpan di `config/tiktokhud-emoji/`.
+- Struktur pesan awal dicatat di `config/tiktokhud-debug.log` untuk diagnosa.
 
 Build: push ke GitHub -> Actions -> artifact `tiktokhud-jar` -> folder mods.
