@@ -57,7 +57,7 @@ public class TikTokHudMod implements ClientModInitializer {
         // Tombol "TikTokHUD" di pojok kanan atas menu utama (tombol K hanya bekerja saat bermain)
         ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
             if (screen instanceof TitleScreen) {
-                Screens.getButtons(screen).add(Button.builder(Component.literal("TikTokHUD"),
+                Screens.getWidgets(screen).add(Button.builder(Component.literal("TikTokHUD"),
                         b -> client.gui.setScreen(new TikTokScreen(screen)))
                         .bounds(screen.width - 84, 6, 78, 20).build());
             }
