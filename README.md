@@ -19,3 +19,5 @@ Tanpa API key, tanpa Node/CMD, tanpa library TikTok: koneksi langsung ke TikTok 
 - Struktur pesan awal dicatat di `config/tiktokhud-debug.log` untuk diagnosa.
 
 Build: push ke GitHub -> Actions -> artifact `tiktokhud-jar` -> folder mods.
+
+*Claude code
