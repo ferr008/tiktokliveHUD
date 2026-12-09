@@ -3,9 +3,10 @@
   "id": "tiktokhud",
   "version": "${version}",
   "name": "TikTokHUD",
-  "description": "Overlay TikTok Live (komentar, gift, follow, share, like, views) di dalam Minecraft.",
-  "authors": ["you"],
+  "description": "Overlay TikTok Live di dalam Minecraft.",
+  "authors": ["Xell"],
   "license": "MIT",
+  "icon": "assets/tiktokhud/icon.png",
   "environment": "client",
   "entrypoints": {
     "client": ["com.tiktokhud.TikTokHudMod"],

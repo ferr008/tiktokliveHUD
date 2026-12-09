@@ -4,7 +4,10 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Supplier;
 
 /** Tata letak & penggambaran teks yang bercampur emoji/stiker. */
 final class Rich {
@@ -88,6 +91,39 @@ final class Rich {
         }
         if (!cur.isEmpty() || lines.isEmpty()) lines.add(trimEnd(cur));
         return lines;
+    }
+
+
+    // ---------- cache tata letak (hindari parse + wrap ulang tiap frame) ----------
+    private record Key(String text, int color, int width, int mode, int ver, boolean single) {}
+
+    private static final Map<Key, List<List<EmojiText.Seg>>> CACHE =
+            new LinkedHashMap<>(256, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(Map.Entry<Key, List<List<EmojiText.Seg>>> e) {
+                    return size() > 600;
+                }
+            };
+
+    private static int mode() {
+        Config.TikTok t = TikTokHudMod.cfg == null ? null : TikTokHudMod.cfg.tiktok;
+        if (t == null) return 0;
+        return (t.showEmoji ? 1 : 0) | (clamp(t.stickerSize, 6, 96) << 1) | (clamp(t.emojiSize, 6, 48) << 8);
+    }
+
+    /** Hasil bungkus teks; dihitung sekali lalu disimpan selama parameter (lebar, ukuran, emoji) sama. */
+    static List<List<EmojiText.Seg>> wrapCached(Font f, String key, int color, int width, Supplier<List<EmojiText.Seg>> segs) {
+        Key k = new Key(key, color, width, mode(), ImageCache.version(), false);
+        synchronized (CACHE) {
+            List<List<EmojiText.Seg>> hit = CACHE.get(k);
+            if (hit != null) return hit;
+        }
+        List<List<EmojiText.Seg>> out = wrap(f, segs.get(), width);
+        synchronized (CACHE) { CACHE.put(k, out); }
+        return out;
+    }
+
+    static List<EmojiText.Seg> singleCached(Font f, String key, int color, int width, Supplier<List<EmojiText.Seg>> segs) {
+        return wrapCached(f, "1:" + key, color, width, segs).get(0);
     }
 
     /** Satu baris saja (dipotong bila kepanjangan). */

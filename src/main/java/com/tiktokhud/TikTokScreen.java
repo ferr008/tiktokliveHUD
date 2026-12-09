@@ -8,7 +8,7 @@ public class TikTokScreen extends PanelScreen {
     private static int page = 0;
     private static boolean resetArmed = false;
     private static final String[] TABS = {"Umum", "Stats", "Alert", "Komen", "Log", "Popup", "Suara"};
-    private static final String[] NAMES = {"Komentar", "Gift", "Follow", "Share", "Join", "Like"};
+    private static final String[] NAMES = {"Komentar", "Gift", "Follow", "Share", "Repost", "Join", "Like"};
     private static final int POPUP_ROW_Y = 172;
 
     public TikTokScreen(Screen parent) { super("TikTok Overlay", parent); }
@@ -67,6 +67,7 @@ public class TikTokScreen extends PanelScreen {
         });
         slider(l, 220, 148, "Ukuran stiker", 8, 64, 1, t.stickerSize, v -> t.stickerSize = (int) Math.round(v));
         slider(l + 152, 220, 148, "Ukuran emoji", 8, 24, 1, t.emojiSize, v -> t.emojiSize = (int) Math.round(v));
+        toggle(l, 244, 300, "Social tak dikenal = Repost", () -> t.unknownSocialAsRepost, v -> t.unknownSocialAsRepost = v);
         btn(l, 196, 300, "Buka riwayat chat lengkap", () -> this.minecraft.gui.setScreen(new ChatLogScreen(this)));
     }
 
@@ -109,10 +110,11 @@ public class TikTokScreen extends PanelScreen {
         y = timeoutRows(y, l, t.alerts);
         label("Tampilkan di card Alert:", l, y + 2);
         y += 14;
-        toggle(l, y, 74, "Join", () -> t.alertJoin, v -> t.alertJoin = v);
-        toggle(l + 75, y, 74, "Follow", () -> t.alertFollow, v -> t.alertFollow = v);
-        toggle(l + 150, y, 74, "Gift", () -> t.alertGift, v -> t.alertGift = v);
-        toggle(l + 225, y, 74, "Share", () -> t.alertShare, v -> t.alertShare = v);
+        toggle(l, y, 58, "Join", () -> t.alertJoin, v -> t.alertJoin = v);
+        toggle(l + 60, y, 58, "Follow", () -> t.alertFollow, v -> t.alertFollow = v);
+        toggle(l + 120, y, 58, "Gift", () -> t.alertGift, v -> t.alertGift = v);
+        toggle(l + 180, y, 58, "Share", () -> t.alertShare, v -> t.alertShare = v);
+        toggle(l + 240, y, 60, "Repost", () -> t.alertRepost, v -> t.alertRepost = v);
     }
 
     private void comments(Config.TikTok t, int l) {
@@ -151,6 +153,7 @@ public class TikTokScreen extends PanelScreen {
         popupRow(l, POPUP_ROW_Y + 22, "Follow", () -> p.follow, v -> p.follow = v, p.followColor, v -> p.followColor = v);
         popupRow(l, POPUP_ROW_Y + 44, "Gift", () -> p.gift, v -> p.gift = v, p.giftColor, v -> p.giftColor = v);
         popupRow(l, POPUP_ROW_Y + 66, "Share", () -> p.share, v -> p.share = v, p.shareColor, v -> p.shareColor = v);
+        popupRow(l, POPUP_ROW_Y + 88, "Repost", () -> p.repost, v -> p.repost = v, p.repostColor, v -> p.repostColor = v);
     }
 
     private void popupRow(int l, int y, String name, java.util.function.BooleanSupplier get,
@@ -170,7 +173,7 @@ public class TikTokScreen extends PanelScreen {
         for (int i = 0; i < Config.EVENTS.length; i++) {
             int idx = i;
             String nm = NAMES[i].substring(0, Math.min(4, NAMES[i].length()));
-            btn(l + i * 50, 92, 48, i == soundSel ? "[" + nm + "]" : nm, () -> { soundSel = idx; rebuildWidgets(); });
+            btn(l + i * 43, 92, 42, i == soundSel ? "[" + nm + "]" : nm, () -> { soundSel = idx; rebuildWidgets(); });
         }
 
         Config.SoundCfg s = t.sounds.get(Config.EVENTS[soundSel]);
@@ -188,8 +191,8 @@ public class TikTokScreen extends PanelScreen {
     protected void extra(GuiGraphicsExtractor g) {
         if (page == 5) {
             Config.Popup p = TikTokHudMod.cfg.tiktok.popup;
-            String[] cols = {p.joinColor, p.followColor, p.giftColor, p.shareColor};
-            for (int i = 0; i < 4; i++) {
+            String[] cols = {p.joinColor, p.followColor, p.giftColor, p.shareColor, p.repostColor};
+            for (int i = 0; i < 5; i++) {
                 int x = left() + 212, y = POPUP_ROW_Y + 1 + i * 22;
                 int c = Config.color(cols[i], 0xFFFFFFFF);
                 g.fill(x, y, x + 18, y + 16, c);

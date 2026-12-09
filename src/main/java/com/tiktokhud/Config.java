@@ -10,7 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 public final class Config {
-    public static final String[] EVENTS = {"comment", "gift", "follow", "share", "join", "like"};
+    public static final String[] EVENTS = {"comment", "gift", "follow", "share", "repost", "join", "like"};
 
     /** Pengaturan satu card (posisi X/Y dalam piksel GUI, skala, border, timeout). */
     public static class CardCfg {
@@ -35,11 +35,12 @@ public final class Config {
         public float durationSec = 4f;
         public int bgOpacity = 75;
         public int borderWidth = 1;
-        public boolean join = false, follow = true, gift = true, share = true;
+        public boolean join = false, follow = true, gift = true, share = true, repost = true;
         public String joinColor = "#3DDC84";    // hijau
         public String followColor = "#FF3B30";  // merah
         public String giftColor = "#3B82F6";    // biru
         public String shareColor = "#FFD60A";   // kuning
+        public String repostColor = "#B26BFF";  // ungu
     }
 
     public static class SoundCfg {
@@ -70,7 +71,12 @@ public final class Config {
         public CardCfg log = new CardCfg();    // card "Riwayat" (daftar chat berurutan)
         public boolean logIncludeAlerts = true;
 
-        public boolean alertJoin = true, alertFollow = true, alertGift = true, alertShare = true;
+        public boolean alertJoin = true, alertFollow = true, alertGift = true, alertShare = true, alertRepost = true;
+
+        // Deteksi Repost: displayType yang mengandung salah satu kata ini (pisahkan dengan koma) dianggap repost.
+        public String repostKeys = "repost,reshare";
+        // Pesan "social" dengan displayType tidak dikenal dianggap Repost (tebakan; matikan bila salah).
+        public boolean unknownSocialAsRepost = true;
 
         public Popup popup = new Popup();
         public boolean soundMaster = true;
@@ -101,6 +107,7 @@ public final class Config {
         t.sounds.putIfAbsent("gift", new SoundCfg(true, "minecraft:entity.player.levelup", 1f, 0f));
         t.sounds.putIfAbsent("follow", new SoundCfg(true, "minecraft:entity.experience_orb.pickup", 1f, 0f));
         t.sounds.putIfAbsent("share", new SoundCfg(true, "minecraft:block.note_block.bell", 1f, 0f));
+        t.sounds.putIfAbsent("repost", new SoundCfg(true, "minecraft:block.note_block.flute", 1.2f, 0f));
         t.sounds.putIfAbsent("join", new SoundCfg(false, "minecraft:block.note_block.chime", 1f, 0.5f));
         t.sounds.putIfAbsent("like", new SoundCfg(false, "minecraft:block.note_block.hat", 1.5f, 1f));
     }

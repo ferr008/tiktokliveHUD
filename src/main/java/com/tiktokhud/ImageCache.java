@@ -24,6 +24,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Duration;
+import java.util.Collections;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -39,7 +42,11 @@ final class ImageCache {
     private static final int TEX_STICKER = 96;  // resolusi tekstur stiker (agar tetap tajam saat dibesarkan)
     private static final String TWEMOJI = "https://cdn.jsdelivr.net/gh/jdecked/twemoji@latest/assets/72x72/";
 
-    private static final Map<String, Identifier> READY = new ConcurrentHashMap<>();
+    /** Batas jumlah tekstur di memori; yang paling lama tak dipakai dibuang & dibebaskan dari GPU. */
+    private static final int MAX_TEXTURES = 300;
+    private static final Map<String, Identifier> READY = Collections.synchronizedMap(new LinkedHashMap<>(64, 0.75f, true));
+    private static final Map<String, String> KEYS = new ConcurrentHashMap<>();
+    private static volatile int version = 0;
     private static final Set<String> LOADING = ConcurrentHashMap.newKeySet();
     private static final Set<String> FAILED = ConcurrentHashMap.newKeySet();
     private static final ExecutorService POOL = Executors.newFixedThreadPool(2, r -> {
@@ -54,8 +61,23 @@ final class ImageCache {
 
     private ImageCache() {}
 
+    /** Naik setiap ada gambar yang gagal dimuat; dipakai agar cache tata letak dihitung ulang. */
+    static int version() { return version; }
+
+    private static void markFailed(String key) {
+        if (FAILED.size() > 2000) FAILED.clear();
+        markFailed(key);
+        version++;
+    }
+
+    /** Kunci cache. Dimemoisasi (tanpa SHA-1 tiap frame); query URL dibuang agar URL bertanda tangan yang sama tidak dimuat berulang. */
     private static String keyOf(EmojiText.Seg s) {
-        return s.emoji() != null ? "e/" + s.emoji() : "u/" + sha1(s.image());
+        if (KEYS.size() > 2000) KEYS.clear();
+        if (s.emoji() != null) return KEYS.computeIfAbsent(s.emoji(), k -> "e/" + k);
+        return KEYS.computeIfAbsent(s.image(), u -> {
+            int q = u.indexOf('?');
+            return "u/" + sha1(q < 0 ? u : u.substring(0, q));
+        });
     }
 
     static boolean failed(EmojiText.Seg s) { return FAILED.contains(keyOf(s)); }
@@ -95,7 +117,7 @@ final class ImageCache {
                 }
             }
             if (src == null) {
-                FAILED.add(key);
+                markFailed(key);
                 TikTokBridge.debug("gambar gagal didecode: " + key);
                 return;
             }
@@ -120,13 +142,22 @@ final class ImageCache {
                     Identifier id = TikTokHudMod.id("img/" + key);
                     mc.getTextureManager().register(id, new DynamicTexture(() -> "tiktokhud " + key, img));
                     READY.put(key, id);
+                    synchronized (READY) {
+                        Iterator<Map.Entry<String, Identifier>> it = READY.entrySet().iterator();
+                        while (READY.size() > MAX_TEXTURES && it.hasNext()) {
+                            Map.Entry<String, Identifier> eldest = it.next();
+                            it.remove();
+                            mc.getTextureManager().release(eldest.getValue());
+                            LOADING.remove(eldest.getKey());   // boleh dimuat lagi bila muncul lagi
+                        }
+                    }
                 } catch (Throwable t) {
-                    FAILED.add(key);
+                    markFailed(key);
                     TikTokBridge.debug("registrasi tekstur gagal " + key + ": " + t);
                 }
             });
         } catch (Throwable t) {
-            FAILED.add(key);
+            markFailed(key);
             TikTokBridge.debug("gambar gagal " + key + ": " + t);
         }
     }

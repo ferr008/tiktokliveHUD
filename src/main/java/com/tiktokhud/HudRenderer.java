@@ -105,6 +105,7 @@ public final class HudRenderer {
             case "gift" -> "kirim " + e.text() + " x" + e.count();
             case "follow" -> "mulai mengikuti";
             case "share" -> "membagikan live";
+            case "repost" -> "mereposting live";
             case "join" -> "bergabung";
             default -> e.text();
         };
@@ -116,14 +117,16 @@ public final class HudRenderer {
             case "follow" -> t.alertFollow;
             case "gift" -> t.alertGift;
             case "share" -> t.alertShare;
+            case "repost" -> t.alertRepost;
             default -> false;
         };
     }
 
     /** Satu baris "nama aksi" yang dipotong bila kepanjangan. */
     private static List<EmojiText.Seg> alertLine(Font f, TikTokBridge.Entry e, int nc, int rw) {
-        List<EmojiText.Seg> segs = Rich.concat(Rich.parse(e.user() + " ", nc), Rich.parse(actionText(e), 0));
-        return Rich.single(f, segs, rw);
+        String action = actionText(e);
+        return Rich.singleCached(f, "A:" + e.user() + "\u0000" + action, nc, rw,
+                () -> Rich.concat(Rich.parse(e.user() + " ", nc), Rich.parse(action, 0)));
     }
 
     // ================= Stats =================
@@ -216,8 +219,8 @@ public final class HudRenderer {
         List<List<EmojiText.Seg>> names = new ArrayList<>();
         List<List<List<EmojiText.Seg>>> bodies = new ArrayList<>();
         for (TikTokBridge.Entry e : cm) {
-            names.add(Rich.single(f, Rich.parse(e.user(), nc), rw));
-            List<List<EmojiText.Seg>> ls = Rich.wrap(f, Rich.parse(e.text(), 0), rw);
+            names.add(Rich.singleCached(f, "N:" + e.user(), nc, rw, () -> Rich.parse(e.user(), nc)));
+            List<List<EmojiText.Seg>> ls = Rich.wrapCached(f, "B:" + e.text(), 0, rw, () -> Rich.parse(e.text(), 0));
             if (ls.size() > MAX_LINES) ls = new ArrayList<>(ls.subList(0, MAX_LINES));
             bodies.add(ls);
         }
@@ -250,25 +253,25 @@ public final class HudRenderer {
     // ================= Riwayat (daftar chat berurutan) =================
     /** Baris-baris satu entri riwayat: "[HH:mm] nama: pesan" / "[HH:mm] nama aksi". */
     static List<List<EmojiText.Seg>> historyLines(Font f, TikTokBridge.Entry e, int nc, int width) {
-        List<EmojiText.Seg> segs = new ArrayList<>(Rich.parse(TIME.format(Instant.ofEpochMilli(e.at())) + " ", DIM));
-        if (e.type().equals("comment")) {
-            segs.addAll(Rich.parse(e.user() + ": ", nc));
-            segs.addAll(Rich.parse(e.text(), 0));
-        } else {
-            segs.addAll(Rich.parse(e.user() + " ", nc));
-            segs.addAll(Rich.parse(actionText(e), 0));
-        }
-        return Rich.wrap(f, segs, width);
+        String time = TIME.format(Instant.ofEpochMilli(e.at()));
+        String key = "L:" + time + "|" + e.type() + "|" + e.user() + "|" + e.text() + "|" + e.count();
+        return Rich.wrapCached(f, key, nc, width, () -> {
+            List<EmojiText.Seg> segs = new ArrayList<>(Rich.parse(time + " ", DIM));
+            if (e.type().equals("comment")) {
+                segs.addAll(Rich.parse(e.user() + ": ", nc));
+                segs.addAll(Rich.parse(e.text(), 0));
+            } else {
+                segs.addAll(Rich.parse(e.user() + " ", nc));
+                segs.addAll(Rich.parse(actionText(e), 0));
+            }
+            return segs;
+        });
     }
 
     private static void log(GuiGraphicsExtractor g, Font f, Config.TikTok t, int bc, int nc) {
         Config.CardCfg c = t.log;
-        List<TikTokBridge.Entry> all = TikTokBridge.history(true, t.logIncludeAlerts);
         long minAt = System.currentTimeMillis() - age(c);
-        List<TikTokBridge.Entry> items = new ArrayList<>();
-        for (TikTokBridge.Entry e : all) if (e.at() >= minAt) items.add(e);
-        int max = Math.max(1, c.maxItems);
-        if (items.size() > max) items = items.subList(items.size() - max, items.size());
+        List<TikTokBridge.Entry> items = TikTokBridge.historyTail(t.logIncludeAlerts, minAt, Math.max(1, c.maxItems));
         if (items.isEmpty()) return;
 
         int pad = pad(c.borderWidth);
@@ -312,6 +315,7 @@ public final class HudRenderer {
             case "follow" -> Config.color(p.followColor, fallback);
             case "gift" -> Config.color(p.giftColor, fallback);
             case "share" -> Config.color(p.shareColor, fallback);
+            case "repost" -> Config.color(p.repostColor, fallback);
             default -> fallback;
         };
     }

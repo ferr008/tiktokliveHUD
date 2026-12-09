@@ -36,6 +36,9 @@ public final class TikTokBridge {
         disconnect();
         try { Files.deleteIfExists(debugPath()); } catch (Exception ignored) {}
         debugCounts.clear();
+        synchronized (TikTokBridge.class) { debugLines = 0; debugCat.clear(); }
+        socialSeen = 0;
+        synchronized (lastSeen) { lastSeen.clear(); }
         viewers = -1;
         likes = -1;
         error = "";
@@ -83,7 +86,8 @@ public final class TikTokBridge {
                 event("gift", userOf(f, 7), name, count, true);
             }
             case "WebcastMemberMessage" -> {
-                if (Pb.num(f, 10, 1) != 3) event("join", userOf(f, 2), "", 1, true);
+                String user = userOf(f, 2);
+                if (Pb.num(f, 10, 1) != 3 && fresh("join", user)) event("join", user, "", 1, true);
             }
             case "WebcastLikeMessage" -> {
                 long total = Pb.num(f, 3, -1);
@@ -93,10 +97,13 @@ public final class TikTokBridge {
             case "WebcastSocialMessage" -> {
                 String dt = Pb.str(Pb.sub(Pb.sub(f, 1), 8), 1).toLowerCase();
                 String user = userOf(f, 2);
-                if (dt.contains("follow")) event("follow", user, "", 1, true);
-                else if (dt.contains("share")) event("share", user, "", 1, true);
-                else if (Pb.num(f, 3, 0) > 0) event("share", user, "", 1, true);
-                else event("follow", user, "", 1, true);
+                long shareType = Pb.num(f, 3, 0), action = Pb.num(f, 4, 0);
+                String kind = classifySocial(dt, shareType);
+                if (socialSeen++ < 40) debug("SOCIAL displayType=" + dt + " shareType=" + shareType + " action=" + action
+                        + " user=" + user + " -> " + kind);
+                if ("follow".equals(kind)) { if (fresh("follow", user)) event("follow", user, "", 1, true); }
+                else if ("share".equals(kind)) shareEvent(user);
+                else if ("repost".equals(kind)) repostEvent(user);
             }
             case "WebcastRoomUserSeqMessage" -> {
                 long v = Pb.num(f, 3, -1);
@@ -178,6 +185,74 @@ public final class TikTokBridge {
         return sb.toString();
     }
 
+
+    // ================= social: follow / share / repost =================
+    private static String classifySocial(String dt, long shareType) {
+        Config.TikTok t = TikTokHudMod.cfg.tiktok;
+        for (String k : t.repostKeys.split(",")) {
+            k = k.trim().toLowerCase();
+            if (!k.isEmpty() && dt.contains(k)) return "repost";
+        }
+        if (dt.contains("follow")) return "follow";
+        if (dt.contains("share")) return "share";
+        if (shareType > 0) return "share";
+        if (t.unknownSocialAsRepost && !dt.isEmpty()) return "repost";
+        return null;                                   // tidak dikenal: abaikan
+    }
+
+    private static final java.util.concurrent.ScheduledExecutorService DELAY =
+            java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread th = new Thread(r, "tiktokhud-delay");
+                th.setDaemon(true);
+                return th;
+            });
+    private static final Map<String, java.util.concurrent.ScheduledFuture<?>> pendingShare = new HashMap<>();
+
+    /** Share ditahan sebentar: bila repost dari orang yang sama menyusul, yang tampil hanya repost. */
+    private static void shareEvent(String user) {
+        if (recentlySeen("repost", user, 3000)) return;
+        if (!fresh("share", user)) return;
+        synchronized (pendingShare) {
+            var old = pendingShare.remove(user);
+            if (old != null) old.cancel(false);
+            pendingShare.put(user, DELAY.schedule(() -> {
+                synchronized (pendingShare) { pendingShare.remove(user); }
+                event("share", user, "", 1, true);
+            }, 600, java.util.concurrent.TimeUnit.MILLISECONDS));
+        }
+    }
+
+    private static void repostEvent(String user) {
+        synchronized (pendingShare) {
+            var pending = pendingShare.remove(user);
+            if (pending != null) pending.cancel(false);
+        }
+        if (fresh("repost", user)) event("repost", user, "", 1, true);
+    }
+
+    private static boolean recentlySeen(String type, String user, long ms) {
+        synchronized (lastSeen) {
+            Long last = lastSeen.get(type + "|" + user);
+            return last != null && System.currentTimeMillis() - last < ms;
+        }
+    }
+
+    private static int socialSeen = 0;
+    private static final Map<String, Long> lastSeen = new HashMap<>();
+
+    /** Buang event ganda (jenis + pengguna sama) dalam 4 detik; TikTok kadang mengirim pesan yang sama berulang. */
+    private static boolean fresh(String type, String user) {
+        long now = System.currentTimeMillis();
+        String key = type + "|" + user;
+        synchronized (lastSeen) {
+            Long last = lastSeen.get(key);
+            if (last != null && now - last < 4000) return false;
+            lastSeen.put(key, now);
+            if (lastSeen.size() > 500) lastSeen.clear();
+        }
+        return true;
+    }
+
     private static String userOf(List<Pb.Field> msg, int userField) {
         List<Pb.Field> u = Pb.sub(msg, userField);
         String n = Pb.str(u, 3);                 // nickname
@@ -207,6 +282,7 @@ public final class TikTokBridge {
             case "follow" -> p.follow;
             case "gift" -> p.gift;
             case "share" -> p.share;
+            case "repost" -> p.repost;
             default -> false;
         };
     }
@@ -220,6 +296,7 @@ public final class TikTokBridge {
         event("follow", "dewi", "", 1, false);
         event("gift", "andi_99", "Rose", 5, false);
         event("share", "joko", "", 1, false);
+        event("repost", "maya", "", 1, false);
         TikTokHudMod.playEvent("gift");
     }
 
@@ -261,6 +338,19 @@ public final class TikTokBridge {
         return out;
     }
 
+    /** Hanya N entri terakhir (dipindai dari belakang): tidak menyalin seluruh riwayat tiap frame. */
+    public static List<Entry> historyTail(boolean withAlerts, long minAt, int max) {
+        List<Entry> out = new ArrayList<>();
+        synchronized (history) {
+            for (int i = history.size() - 1; i >= 0 && out.size() < max; i--) {
+                Entry e = history.get(i);
+                if (e.at() < minAt) break;
+                if (e.type().equals("comment") || withAlerts) out.add(0, e);
+            }
+        }
+        return out;
+    }
+
     public static int historySize() { synchronized (history) { return history.size(); } }
 
     public static void clearComments() { synchronized (comments) { comments.clear(); } }
@@ -281,7 +371,20 @@ public final class TikTokBridge {
     }
 
     /** Catatan diagnosa ke config/tiktokhud-debug.log (struktur pesan, bukan untuk dibagikan jika ada nama penonton). */
+    private static int debugLines = 0;
+    private static final int DEBUG_MAX_LINES = 300;   // batas agar berkas tidak membengkak saat live panjang
+
+    private static final Map<String, Integer> debugCat = new HashMap<>();
+
     static void debug(String line) {
+        // batas per kategori (SOCIAL, emote, ERROR, nama pesan, ...) dan batas total
+        String cat = line.length() > 24 ? line.substring(0, 24) : line;
+        cat = cat.split("[ :=]")[0];
+        synchronized (TikTokBridge.class) {
+            if (debugLines >= DEBUG_MAX_LINES) return;
+            if (debugCat.merge(cat, 1, Integer::sum) > 40) return;
+            debugLines++;
+        }
         try {
             Files.writeString(debugPath(), line + "\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         } catch (Exception ignored) {}
