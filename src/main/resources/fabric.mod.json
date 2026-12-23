@@ -6,6 +6,7 @@
   "description": "HUD TikTok Live di dalam Minecraft.",
   "authors": ["Xell"],
   "license": "MIT",
+  "icon": "assets/tiktokhud/icon.png",
   "environment": "client",
   "entrypoints": {
     "client": ["com.tiktokhud.TikTokHudMod"],
