@@ -23,7 +23,6 @@ dependencies {
 
     // Mod Menu: hanya untuk kompilasi (tombol konfigurasi di daftar mod); tidak wajib saat menjalankan.
     compileOnly "com.terraformersmc:modmenu:${project.modmenu_version}"
-
 }
 
 processResources {
