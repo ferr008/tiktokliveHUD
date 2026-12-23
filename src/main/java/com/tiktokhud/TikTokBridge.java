@@ -2,13 +2,17 @@ package com.tiktokhud;
 
 import net.fabricmc.loader.api.FabricLoader;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Menampung state & event TikTok Live untuk overlay. Koneksi sebenarnya ada di TikTokLiveClient. */
 public final class TikTokBridge {
@@ -16,9 +20,13 @@ public final class TikTokBridge {
 
     public static volatile boolean connected = false;
     public static volatile boolean connecting = false;
+    /** true bila pengambilan HTTP cadangan (im/fetch) sedang berhasil. */
+    public static volatile boolean polling = false;
     public static volatile long viewers = -1;
     public static volatile long likes = -1;
     public static volatile String error = "";
+    /** Penghitung diagnosa (sejak terhubung). */
+    public static volatile long msgTotal = 0, chatReceived = 0, chatDropped = 0, dupDropped = 0, fetchOk = 0, fetchFail = 0;
 
     private static final List<Entry> comments = new ArrayList<>();
     private static final List<Entry> alerts = new ArrayList<>();
@@ -39,6 +47,8 @@ public final class TikTokBridge {
         synchronized (TikTokBridge.class) { debugLines = 0; debugCat.clear(); }
         socialSeen = 0;
         synchronized (lastSeen) { lastSeen.clear(); }
+        synchronized (seenIds) { seenIds.clear(); }
+        msgTotal = 0; chatReceived = 0; chatDropped = 0; dupDropped = 0; fetchOk = 0; fetchFail = 0;
         viewers = -1;
         likes = -1;
         error = "";
@@ -54,26 +64,56 @@ public final class TikTokBridge {
         }
         connected = false;
         connecting = false;
+        polling = false;
     }
 
     // ================= decode event dari TikTok =================
     private static final Map<String, Integer> debugCounts = new HashMap<>();
+    private static final Set<String> seenIds = new LinkedHashSet<>();
 
-    static void onMessage(String method, byte[] payload) {
+    /** true bila pesan ini baru; false bila sudah pernah diproses (datang dari WebSocket dan im/fetch). */
+    private static boolean markSeen(String key) {
+        synchronized (seenIds) {
+            if (!seenIds.add(key)) return false;
+            if (seenIds.size() > 5000) {
+                Iterator<String> it = seenIds.iterator();
+                it.next();
+                it.remove();
+            }
+            return true;
+        }
+    }
+
+    static void onMessage(String method, byte[] payload) { onMessage(method, payload, 0, false); }
+
+    /**
+     * @param wrapperId msgId dari pembungkus pesan (dipakai bila pesan tidak punya msgId sendiri)
+     * @param quiet     pesan dari bootstrap awal: hanya chat, tanpa suara
+     */
+    static void onMessage(String method, byte[] payload, long wrapperId, boolean quiet) {
         List<Pb.Field> f = Pb.parse(payload);
+        msgTotal++;
+        long id = Pb.num(Pb.sub(f, 1), 2, 0);          // common.msgId
+        if (id == 0) id = wrapperId;
+        if (id != 0 && !markSeen(method + ":" + id)) { dupDropped++; return; }
+
         int seen = debugCounts.merge(method, 1, Integer::sum);
         if (seen <= 2) debug(method + " " + Pb.summary(f, 3));
+        if (quiet && !method.equals("WebcastChatMessage") && !method.equals("WebcastEmoteChatMessage")) return;
 
         switch (method) {
             case "WebcastChatMessage" -> {
-                String text = Pb.str(f, 3);
+                String text = chatText(f);
                 List<Emote> em = emotesOf(f, 1, 2, 3);
                 String body = em.isEmpty() ? text : mergeEmotes(text, em);
-                if (!body.isEmpty()) event("comment", userOf(f, 2), body, 1, true);
+                chatReceived++;
+                if (!body.isEmpty()) event("comment", userOf(f, 2), body, 1, !quiet);
+                else { chatDropped++; debug("CHATKOSONG " + Pb.summary(f, 2)); }
             }
             case "WebcastEmoteChatMessage" -> {
                 List<Emote> em = emotesOf(f, 1, 2);
-                event("comment", userOf(f, 2), em.isEmpty() ? "[stiker]" : mergeEmotes("", em), 1, true);
+                chatReceived++;
+                event("comment", userOf(f, 2), em.isEmpty() ? "[stiker]" : mergeEmotes("", em), 1, !quiet);
             }
             case "WebcastGiftMessage" -> {
                 List<Pb.Field> gd = Pb.sub(f, 15);
@@ -110,12 +150,64 @@ public final class TikTokBridge {
                 if (v >= 0) viewers = v;
             }
             case "WebcastControlMessage" -> {
-                if (Pb.num(f, 2, 0) == 3) error = "Live telah berakhir.";
+                if (Pb.num(f, 2, 0) == 3) {
+                    error = "Live telah berakhir.";
+                    TikTokLiveClient c = client;
+                    if (c != null) c.liveEnded();
+                }
             }
             default -> { }
         }
     }
 
+    // ================= teks komentar =================
+    /** Field yang mungkin memuat teks komentar (3 = konten biasa; lainnya untuk format pesan lain). */
+    private static final int[] TEXT_FIELDS = {3, 4, 22, 29, 30, 31};
+
+    /** Ambil teks komentar dari beberapa field; bentuk bersarang dicari di field 1..3 di dalamnya. */
+    static String chatText(List<Pb.Field> f) {
+        for (int fld : TEXT_FIELDS) {
+            byte[] b = Pb.bytes(f, fld);
+            if (b == null) continue;
+            if (fld >= 22) {                                   // field "baru": coba bentuk bersarang dulu
+                List<Pb.Field> nested = Pb.parse(b);
+                for (int k = 1; k <= 3; k++) {
+                    String s = readable(Pb.bytes(nested, k));
+                    if (!s.isEmpty()) return s;
+                }
+            }
+            String direct = readable(b);
+            if (!direct.isEmpty()) return direct;
+        }
+        return "";
+    }
+
+    /** Teks yang sah (bukan biner yang salah dibaca): tanpa karakter kontrol, dan <=20% karakter pengganti. */
+    static String readable(byte[] b) {
+        if (b == null || b.length == 0 || b.length > 2000) return "";
+        String s = new String(b, StandardCharsets.UTF_8);
+        int bad = 0, n = 0;
+        for (int i = 0; i < s.length(); ) {
+            int cp = s.codePointAt(i);
+            i += Character.charCount(cp);
+            n++;
+            if (cp < 0x20 && cp != '\n' && cp != '\t') return "";      // karakter kontrol: pasti bukan komentar
+            if (cp == 0xFFFD) bad++;
+        }
+        if (n == 0 || bad * 5 > n) return "";
+        return s.isBlank() ? "" : s.strip();
+    }
+
+    private static String userOf(List<Pb.Field> msg, int userField) {
+        List<Pb.Field> u = Pb.sub(msg, userField);
+        String n = Pb.str(u, 3);                 // nickname
+        if (n.isBlank()) n = Pb.str(u, 38);      // uniqueId
+        if (n.isBlank()) {
+            long id = Pb.num(u, 1, 0);           // ID angka
+            n = id != 0 ? Long.toString(id) : "?";
+        }
+        return n;
+    }
 
     // ================= emote / stiker (termasuk emote fan club) =================
     private record Emote(long index, String id, String url) {}
@@ -125,7 +217,7 @@ public final class TikTokBridge {
         String first = "";
         for (Pb.Field x : image) {
             if (x.num() != 1 || x.wt() != 2) continue;
-            String u = new String(x.b(), java.nio.charset.StandardCharsets.UTF_8);
+            String u = new String(x.b(), StandardCharsets.UTF_8);
             if (!u.startsWith("http")) continue;
             if (first.isEmpty()) first = u;
             if (!u.toLowerCase().contains("webp")) return u;
@@ -136,7 +228,7 @@ public final class TikTokBridge {
     /** Emote{emoteId=1, image=2}. Mengembalikan null bila bukan emote. */
     private static Emote parseEmote(List<Pb.Field> e, long index) {
         String id = Pb.str(e, 1);
-        if (id.isEmpty() || !Pb.looksLikeText(id.getBytes(java.nio.charset.StandardCharsets.UTF_8))) return null;
+        if (id.isEmpty() || !Pb.looksLikeText(id.getBytes(StandardCharsets.UTF_8))) return null;
         String url = bestUrl(Pb.sub(e, 2));
         return url.isEmpty() ? null : new Emote(index, id, url);
     }
@@ -184,7 +276,6 @@ public final class TikTokBridge {
         for (Emote e : em) sb.append(EmojiText.stickerMarker(e.url()));
         return sb.toString();
     }
-
 
     // ================= social: follow / share / repost =================
     private static String classifySocial(String dt, long shareType) {
@@ -251,13 +342,6 @@ public final class TikTokBridge {
             if (lastSeen.size() > 500) lastSeen.clear();
         }
         return true;
-    }
-
-    private static String userOf(List<Pb.Field> msg, int userField) {
-        List<Pb.Field> u = Pb.sub(msg, userField);
-        String n = Pb.str(u, 3);                 // nickname
-        if (n.isEmpty()) n = Pb.str(u, 38);      // uniqueId
-        return n.isEmpty() ? "?" : n;
     }
 
     // ================= entries =================
@@ -370,12 +454,11 @@ public final class TikTokBridge {
         return FabricLoader.getInstance().getConfigDir().resolve("tiktokhud-debug.log");
     }
 
-    /** Catatan diagnosa ke config/tiktokhud-debug.log (struktur pesan, bukan untuk dibagikan jika ada nama penonton). */
     private static int debugLines = 0;
     private static final int DEBUG_MAX_LINES = 300;   // batas agar berkas tidak membengkak saat live panjang
-
     private static final Map<String, Integer> debugCat = new HashMap<>();
 
+    /** Catatan diagnosa ke config/tiktokhud-debug.log (struktur pesan; bisa memuat nama penonton). */
     static void debug(String line) {
         // batas per kategori (SOCIAL, emote, ERROR, nama pesan, ...) dan batas total
         String cat = line.length() > 24 ? line.substring(0, 24) : line;

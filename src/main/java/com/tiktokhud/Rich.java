@@ -13,14 +13,14 @@ import java.util.function.Supplier;
 final class Rich {
     private Rich() {}
 
+    static final int LH = 10;   // tinggi baris teks standar
+
+    private static int clamp(int v, int lo, int hi) { return Math.max(lo, Math.min(hi, v)); }
+
     static List<EmojiText.Seg> parse(String s, int color) {
         boolean on = TikTokHudMod.cfg == null || TikTokHudMod.cfg.tiktok.showEmoji;
         return EmojiText.parse(s, color, on);
     }
-
-    static final int LH = 10;   // tinggi baris teks standar
-
-    private static int clamp(int v, int lo, int hi) { return Math.max(lo, Math.min(hi, v)); }
 
     /** Ukuran gambar emoji/stiker di layar (piksel GUI), sesuai pengaturan. */
     static int imgSize(EmojiText.Seg s) {
@@ -93,9 +93,8 @@ final class Rich {
         return lines;
     }
 
-
     // ---------- cache tata letak (hindari parse + wrap ulang tiap frame) ----------
-    private record Key(String text, int color, int width, int mode, int ver, boolean single) {}
+    private record Key(String text, int color, int width, int mode, int ver) {}
 
     private static final Map<Key, List<List<EmojiText.Seg>>> CACHE =
             new LinkedHashMap<>(256, 0.75f, true) {
@@ -112,7 +111,7 @@ final class Rich {
 
     /** Hasil bungkus teks; dihitung sekali lalu disimpan selama parameter (lebar, ukuran, emoji) sama. */
     static List<List<EmojiText.Seg>> wrapCached(Font f, String key, int color, int width, Supplier<List<EmojiText.Seg>> segs) {
-        Key k = new Key(key, color, width, mode(), ImageCache.version(), false);
+        Key k = new Key(key, color, width, mode(), ImageCache.version());
         synchronized (CACHE) {
             List<List<EmojiText.Seg>> hit = CACHE.get(k);
             if (hit != null) return hit;

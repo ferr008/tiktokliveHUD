@@ -12,8 +12,8 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.TitleScreen;
-import net.minecraft.network.chat.Component;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvent;
 
@@ -71,7 +71,7 @@ public class TikTokHudMod implements ClientModInitializer {
 
     private static final java.util.Map<String, Long> lastPlay = new java.util.HashMap<>();
 
-    /** Mainkan suara untuk event TikTok (comment/gift/follow/share/join/like). */
+    /** Mainkan suara untuk event TikTok (comment/gift/follow/share/repost/join/like). */
     public static void playEvent(String type) {
         Config.TikTok t = cfg.tiktok;
         if (!t.soundMaster) return;

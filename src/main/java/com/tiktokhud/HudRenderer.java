@@ -139,7 +139,7 @@ public final class HudRenderer {
             card(g, 0, 0, w, h, bc, bgOf(c.bgOpacity), c.borderWidth);
             String s = TikTokBridge.connected
                     ? "Views " + fmt(TikTokBridge.viewers) + "   Likes " + fmt(TikTokBridge.likes)
-                    : "TikTok belum terhubung";
+                    : TikTokBridge.polling ? "TikTok: mode cadangan" : "TikTok belum terhubung";
             aligned(g, f, s, pad, w - 2 * pad, pad, TikTokBridge.connected ? WHITE : DIM, isRight(c));
         } finally {
             m.popMatrix();
@@ -251,7 +251,7 @@ public final class HudRenderer {
     }
 
     // ================= Riwayat (daftar chat berurutan) =================
-    /** Baris-baris satu entri riwayat: "[HH:mm] nama: pesan" / "[HH:mm] nama aksi". */
+    /** Baris-baris satu entri riwayat: "HH:mm nama: pesan" / "HH:mm nama aksi". */
     static List<List<EmojiText.Seg>> historyLines(Font f, TikTokBridge.Entry e, int nc, int width) {
         String time = TIME.format(Instant.ofEpochMilli(e.at()));
         String key = "L:" + time + "|" + e.type() + "|" + e.user() + "|" + e.text() + "|" + e.count();

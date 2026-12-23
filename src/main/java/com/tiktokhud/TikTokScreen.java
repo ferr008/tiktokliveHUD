@@ -65,10 +65,10 @@ public class TikTokScreen extends PanelScreen {
             resetArmed = false;
             rebuildWidgets();
         });
+        btn(l, 196, 300, "Buka riwayat chat lengkap", () -> this.minecraft.gui.setScreen(new ChatLogScreen(this)));
         slider(l, 220, 148, "Ukuran stiker", 8, 64, 1, t.stickerSize, v -> t.stickerSize = (int) Math.round(v));
         slider(l + 152, 220, 148, "Ukuran emoji", 8, 24, 1, t.emojiSize, v -> t.emojiSize = (int) Math.round(v));
         toggle(l, 244, 300, "Social tak dikenal = Repost", () -> t.unknownSocialAsRepost, v -> t.unknownSocialAsRepost = v);
-        btn(l, 196, 300, "Buka riwayat chat lengkap", () -> this.minecraft.gui.setScreen(new ChatLogScreen(this)));
     }
 
     // ---------------- baris card ----------------
@@ -200,10 +200,17 @@ public class TikTokScreen extends PanelScreen {
             }
         }
         String msg; int col;
-        if (TikTokBridge.connected) { msg = "TikTok: terhubung"; col = 0xFF55FF55; }
-        else if (TikTokBridge.connecting) { msg = "TikTok: menghubungkan..."; col = 0xFFFFDD66; }
+        if (TikTokBridge.connected) {
+            msg = "Terhubung | pesan " + TikTokBridge.msgTotal + " | chat " + TikTokBridge.chatReceived
+                    + (TikTokBridge.chatDropped > 0 ? " (kosong " + TikTokBridge.chatDropped + ")" : "")
+                    + " | ganda " + TikTokBridge.dupDropped + " | fetch " + TikTokBridge.fetchOk + "/" + TikTokBridge.fetchFail;
+            col = 0xFF55FF55;
+        } else if (TikTokBridge.polling) {
+            msg = "WebSocket putus, memakai fetch cadangan | chat " + TikTokBridge.chatReceived;
+            col = 0xFFFFDD66;
+        } else if (TikTokBridge.connecting) { msg = "TikTok: menghubungkan..."; col = 0xFFFFDD66; }
         else if (!TikTokBridge.error.isBlank()) { msg = TikTokBridge.error; col = 0xFFFF7777; }
         else { msg = "TikTok: belum terhubung"; col = 0xFFAAAAAA; }
-        g.text(this.font, this.font.plainSubstrByWidth(msg, 300), left(), height - 40, col, false);
+        g.text(this.font, this.font.plainSubstrByWidth(msg, 320), left(), height - 40, col, false);
     }
 }

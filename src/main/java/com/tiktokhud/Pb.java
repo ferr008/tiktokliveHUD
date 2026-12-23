@@ -133,7 +133,7 @@ final class Pb {
         putBytes(o, num, s.getBytes(StandardCharsets.UTF_8));
     }
 
-    // ---------------- debug ----------------
+    // ---------------- teks & debug ----------------
     static boolean looksLikeText(byte[] b) {
         if (b.length == 0 || b.length > 400) return false;
         String s = new String(b, StandardCharsets.UTF_8);

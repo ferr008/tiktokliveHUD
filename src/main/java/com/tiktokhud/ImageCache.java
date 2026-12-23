@@ -66,7 +66,7 @@ final class ImageCache {
 
     private static void markFailed(String key) {
         if (FAILED.size() > 2000) FAILED.clear();
-        markFailed(key);
+        FAILED.add(key);
         version++;
     }
 
